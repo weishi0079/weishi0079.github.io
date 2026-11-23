@@ -1,0 +1,398 @@
+---
+title: 'On Long-Horizon Problems, a Small Intervention Budget Can Replace a Much More Complex Model'
+date: 2026-09-05
+permalink: /posts/2026/09/intervention-budget-vs-model-complexity/
+tags:
+  - causal inference
+  - treatment effects
+  - long-horizon
+  - LLM agents
+  - doubly robust learning
+  - experimentation
+excerpt: "A value model can predict success well and still decide badly. On long-horizon problems, learn the effect, not the outcome."
+---
+
+<style>
+.xp{--fg:#1d1d1f;--muted:#6b6b70;--line:#e3e3e8;--accent:#2f5fd0;--warn:#b5502a;--good:#2e8b57;--bg:#fff;--card:#f6f7f9;--c1:#d0673c;--c2:#2f5fd0;--c3:#2e8b57}
+.xp *{box-sizing:border-box}
+.xp{line-height:1.55;color:var(--fg)}
+.xp h2{font-size:1.15rem;margin:36px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.xp h3{font-size:1rem;margin:22px 0 6px}
+.xp .meta{color:var(--muted);font-size:.9rem;margin-bottom:20px}
+.xp a{color:var(--accent)}
+.xp .tldr{background:var(--card);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px}
+.xp .bridge{background:var(--card);border-left:4px solid var(--c1);padding:12px 16px;border-radius:6px}
+.xp .tldr ul,.xp .bridge ul{margin:6px 0 0}
+.xp .math{background:var(--card);border-radius:6px;padding:4px 12px;margin:10px 0;font-size:15px;overflow-x:auto}
+.xp pre{background:var(--card);border-radius:6px;padding:10px 12px;margin:8px 0;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.xp .tablewrap{overflow-x:auto}
+.xp table{border-collapse:collapse;width:100%;font-size:.9rem}
+.xp th,.xp td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.xp th{color:var(--muted);font-weight:600}
+.xp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.xp ul,.xp ol{padding-left:22px}
+.xp li{margin:4px 0}
+.xp .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.xp .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:640px){.xp .grid,.xp .grid3{grid-template-columns:minmax(0,1fr)}
+.xp .math{font-size:13.5px}
+}.xp .card{background:var(--card);border-radius:8px;padding:12px 14px;min-width:0}
+.xp .card > b{display:block;margin-bottom:4px}
+.xp .reason{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:12px 0}
+.xp .reason h3{margin-top:0}
+.xp .tag{display:inline-block;font-size:.75rem;font-weight:600;letter-spacing:.02em;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:0 8px;margin-right:4px;white-space:nowrap}
+.xp .note{color:var(--muted);font-size:.85rem}
+.xp .fig{margin:14px 0 4px;overflow-x:auto}
+.xp .fig > svg{width:100%;min-width:520px;height:auto;display:block}
+.xp .fig text{fill:var(--fg);font-size:13px}
+.xp .fig .mut{fill:var(--muted)}
+.xp .cap{color:var(--muted);font-size:.85rem;margin:2px 0 14px}
+.xp .warn{color:var(--warn)}
+.xp .good{color:var(--good)}
+.xp blockquote{margin:14px 0;padding:12px 16px;border-left:4px solid var(--warn);background:var(--card);border-radius:6px}
+.xp .hook{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.xp .kicker{font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);margin:0 0 6px}
+.xp .hook h2{border:0;margin:0 0 8px;padding:0;font-size:1.2rem}
+.xp .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+@media (max-width:640px){.xp .stats{grid-template-columns:minmax(0,1fr)}
+}.xp .stat{background:var(--card);border-radius:8px;padding:10px 12px;min-width:0}
+.xp .stat .big{font-size:1.2rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.xp .stat .lbl{font-size:.85rem;color:var(--muted)}
+</style>
+
+<div class="xp">
+<div class="hook">
+<p class="kicker">A failure to start with</p>
+<h2>A value model that predicts well and decides badly</h2>
+<p>Train a value model on 200,000 logged agent trajectories to predict task success. On held-out trajectories it is good at it (\(R^2 = 0.66\)). Now ask it the only question the agent needs answered: <i>should I verify before submitting?</i></p>
+<div class="stats">
+  <div class="stat"><div class="big warn">100% vs 23%</div><div class="lbl">tasks where it says "skip verification", vs tasks where skipping actually helps</div></div>
+  <div class="stat"><div class="big warn">0.72 → 0.73</div><div class="lbl">effect error with 20k logs vs 2M logs: more data doesn't help</div></div>
+  <div class="stat"><div class="big good">0.06</div><div class="lbl">effect error from just 1,000 randomized branches</div></div>
+</div>
+<p>Two things went wrong, and both get worse as trajectories get longer.</p>
+<div class="grid">
+  <div class="card"><b>Confounded</b>The agent skipped verification on tasks that felt easy, and easy tasks succeed anyway. In the logs, skipping looks like a cause of success.</div>
+  <div class="card"><b>Noisy</b>The effect of one check is tiny next to everything that happens over the rest of the trajectory. At 50 steps, the same model's \(R^2\) falls to 0.14, and the small difference between two predicted outcomes is mostly noise.</div>
+</div>
+<p style="margin-bottom:0">A bigger value model would not change the answer, because what it is missing is information, not capacity. The same thing happens wherever a small decision meets a late, noisy outcome: whom to show one more notification, which experiment to run next, which tool setting to use. This post is about learning the decision anyway.</p>
+<p class="note" style="margin:6px 0 0">Numbers from a toy simulation (hidden task difficulty drives both the logged choice and success).</p>
+</div>
+
+<div class="bridge"><b>Where the previous post left off.</b> <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a> showed that a reward model learns \(P(Y\mid H)\), while the policy acts as if it knew \(P(Y\mid do(H))\). Its fix was <b>controlled counterfactual variation</b>. This post asks what to do with that variation: what to model, how much of it is enough, and why a small amount can replace a much bigger model.</div>
+
+<div class="tldr" style="margin-top:12px"><b>TL;DR.</b>
+<ul>
+  <li><b>The problem.</b> A small decision has a small effect on an outcome that arrives late, is dominated by things you don't control, is confounded in the logs, and is expensive to measure.</li>
+  <li><b>The principle.</b> Learn the effect \(\tau(x)\), not the outcome \(Y\). On the same data, a causal model beats a response model for five reasons, even when the data is perfectly randomized.</li>
+  <li><b>Case study.</b> Budgeted personalization with delayed costs: choose whom to treat when the gain is immediate and the cost arrives months later. A small randomized budget plus doubly robust (DR) learning makes lightweight random forests both more accurate and cheaper than larger models.</li>
+  <li><b>Extensions.</b> Self-improving agents and chip design have the same shape. For agents, record each action's probability as its propensity score, and the agent's own logs become an experiment.</li>
+</ul></div>
+
+<!-- ============================================================ -->
+<h2>1. The abstract problem</h2>
+<p>A unit has observed context \(X\) and hidden factors \(U\). We choose a small decision \(W\in\{0,1\}\), and the outcome arrives after a horizon \(T\):</p>
+<div class="math">$$Y = \underbrace{\mu_0(X,U)}_{\text{baseline: large, complex}} + \underbrace{\tau(X,U)\,W}_{\text{effect: small, simple}} + \underbrace{\varepsilon_T}_{\mathrm{Var}\,\propto\,T}$$</div>
+<p>The decision only needs the effect, compared with the action's cost \(c\), or ranked under a budget:</p>
+<div class="math">$$w^*(x) = \mathbb{1}\{\tau(x) > c\}, \qquad \tau(x) = \mathbb{E}\big[Y(1)-Y(0)\mid X=x\big].$$</div>
+<div class="fig">
+<svg viewBox="0 0 680 220" role="img" aria-label="General structure: observed context X and hidden U both drive the logged decision W and the outcome Y; T steps of uncontrolled variation add noise to Y">
+  <defs><marker id="g1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+  <marker id="g2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--c1)"/></marker></defs>
+  <circle cx="150" cy="50" r="24" fill="var(--card)" stroke="var(--muted)"/><text x="150" y="55" text-anchor="middle">X</text><text x="150" y="16" text-anchor="middle" class="mut">observed context</text>
+  <circle cx="330" cy="50" r="24" fill="var(--card)" stroke="var(--c1)" stroke-dasharray="5 4" stroke-width="2"/><text x="330" y="55" text-anchor="middle">U</text><text x="330" y="16" text-anchor="middle" class="mut">hidden factors</text>
+  <circle cx="150" cy="170" r="24" fill="var(--card)" stroke="var(--muted)"/><text x="150" y="175" text-anchor="middle">W</text><text x="150" y="210" text-anchor="middle" class="mut">small decision</text>
+  <circle cx="420" cy="170" r="24" fill="var(--card)" stroke="var(--muted)"/><text x="420" y="175" text-anchor="middle">Y</text><text x="420" y="210" text-anchor="middle" class="mut">outcome at horizon T</text>
+  <rect x="530" y="146" width="138" height="48" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="599" y="166" text-anchor="middle">T steps of</text><text x="599" y="183" text-anchor="middle" class="mut">uncontrolled variation</text>
+  <line x1="150" y1="74" x2="150" y2="144" stroke="var(--muted)" marker-end="url(#g1)"/>
+  <line x1="168" y1="66" x2="400" y2="153" stroke="var(--muted)" marker-end="url(#g1)"/>
+  <line x1="312" y1="67" x2="170" y2="153" stroke="var(--c1)" stroke-width="2.5" marker-end="url(#g2)"/>
+  <line x1="342" y1="71" x2="408" y2="148" stroke="var(--c1)" stroke-width="2.5" marker-end="url(#g2)"/>
+  <line x1="176" y1="170" x2="392" y2="170" stroke="var(--muted)" stroke-width="2" marker-end="url(#g1)"/>
+  <text x="285" y="188" text-anchor="middle" class="mut">τ (what we need)</text>
+  <line x1="528" y1="170" x2="448" y2="170" stroke="var(--muted)" marker-end="url(#g1)"/>
+  <text x="378" y="96" text-anchor="start" style="fill:var(--c1)" font-size="12">orange: U confounds W and Y</text>
+</svg>
+</div>
+<p class="cap">Figure 1. The shared structure. Randomizing \(W\), or recording the exact probability with which \(W\) was chosen, removes the orange edge \(U\to W\).</p>
+<div class="grid">
+  <div class="card"><b>P1. The decision needs \(\tau\), not \(Y\)</b>Nobody needs a user's value next quarter, a chip's absolute slack or a model's absolute score. Only the change caused by the decision matters.</div>
+  <div class="card"><b>P2. \(\mathrm{Var}(\mu_0) \gg \mathrm{Var}(\tau)\), and it grows with \(T\)</b>The effect is a small difference between two large, noisy numbers: 1002 vs 1000.</div>
+  <div class="card"><b>P3. Logs are confounded and partly hidden</b>Whoever chose \(W\), whether a rule, an engineer or an agent, saw things (\(U\)) the learner doesn't.</div>
+  <div class="card"><b>P4. Experiments are expensive</b>Each costs revenue, compute or calendar time, so the budget is small and has to be spent well.</div>
+</div>
+<p>This shape is common. It covers which users to treat when the gain is immediate and the cost is delayed (promotions, notifications, ad load), which tool to call or whether to verify in a long agent trajectory, which experiment to run next in an automated research loop, and which setting to use in a chip-design flow. §3 works through the first; §4 extends to the others.</p>
+
+<!-- ============================================================ -->
+<h2>2. Why a causal model uses the same data better</h2>
+<p>Take <b>the same randomized dataset</b>, so there is no confounding at all. A <b>response model</b> learns \(\hat Y(x,w)\) and subtracts: \(\hat\tau = \hat Y(x,1)-\hat Y(x,0)\) (T-learner, S-learner, value model). A <b>causal model</b> learns \(\tau(x)\) directly from effect-shaped labels (DR-learner, R-learner). Both see identical data, and the causal model still wins, for five reasons.</p>
+
+<div class="reason"><h3>① Its error inherits the complexity of \(\tau\), not of \(\mu\)</h3>
+<div class="math">$$\text{response: }\ \hat\tau-\tau = (\hat\mu_1-\mu_1) - (\hat\mu_0-\mu_0)$$</div>
+<p>The response model has to learn two complicated functions well before their difference is right, and the simplicity of \(\tau\) doesn't help it. A DR-learner's error is roughly the error of regressing on the <i>true</i> effect labels, plus a <i>product</i> of the two nuisance errors (Kennedy, 2023). It learns at a rate set by how simple \(\tau\) is.</p></div>
+
+<div class="reason"><h3>② Its loss is aimed at the decision</h3>
+<p>A response model minimizes \(\mathbb{E}(Y-\hat Y)^2\), and almost all of that loss is the baseline. In the simulation below, \(\mathrm{Var}(\mu_0)=12\) and \(\mathrm{Var}(\tau)=0.25\), so about 98% of the loss is about \(\mu_0\). Capacity and regularization go to the baseline. An S-learner shrinks the effect of \(W\) toward zero. A T-learner regularizes two models separately, and their different fitting errors show up as <b>fake effects</b>.</p></div>
+
+<div class="reason"><h3>③ It removes the baseline instead of subtracting two big numbers</h3>
+<div class="math">$$\hat\varphi = \underbrace{\frac{W-p}{p(1-p)}\big(Y-\hat\mu(X,W)\big)}_{\text{residual: baseline removed}} + \hat\mu(X,1)-\hat\mu(X,0)$$</div>
+<p>The residual \(Y-\hat\mu\) works like a control variate. Whatever part of the baseline \(\hat\mu\) explains is gone before learning starts. A better \(\hat\mu\) means lower variance, and a wrong \(\hat\mu\) still gives an unbiased label, because \(p\) is known.</p></div>
+
+<div class="reason"><h3>④ It uses the design information</h3>
+<p>The response model only sees \((X,W,Y)\). It doesn't know that \(W\) came from a coin with probability \(p\). The causal model puts \(p\) into the label itself. That is extra knowledge about how the data was generated, and observational data cannot supply it at any size.</p></div>
+
+<div class="reason"><h3>⑤ Its model selection matches the decision</h3>
+<p>Tuning a response model by \(Y\)-MSE can pick a model with a better outcome fit and a worse effect estimate. A causal model can be selected on effect-relevant criteria, such as R-loss, uplift AUUC, or held-out randomized pairs. The decision needs only the sign of \(\tau-c\), or its ranking under a budget.</p></div>
+
+<h3>Measured: same randomized data, six estimators</h3>
+<p>\(Y=\mu_0(x)+\tau(x)W+\varepsilon\), where \(\mu_0(x) = 3\sin 2x_1 + 2x_2x_3 + 2|x_4| + x_5^2\) and \(\tau(x)=0.5x_1\), with \(x\in\mathbb{R}^5\), \(p=0.5\), 5 seeds. The table shows RMSE of \(\hat\tau\). Always predicting 0 scores 0.5.</p>
+<div class="tablewrap"><table>
+  <tr><th>Estimator</th><th>Type</th><th>n = 2k</th><th>10k</th><th>50k</th></tr>
+  <tr><td>T-learner, two GBMs</td><td>response</td><td class="num">0.985</td><td class="num">0.652</td><td class="num">0.374</td></tr>
+  <tr><td>S-learner, one GBM with \(W\) as a feature</td><td>response</td><td class="num">0.401</td><td class="num">0.331</td><td class="num">0.273</td></tr>
+  <tr><td>DR, second stage = same GBM</td><td>causal</td><td class="num">1.076</td><td class="num">0.609</td><td class="num">0.350</td></tr>
+  <tr><td>T-learner, stump GBMs</td><td>response</td><td class="num">0.536</td><td class="num">0.341</td><td class="num">0.226</td></tr>
+  <tr><td>DR, second stage = stump GBM</td><td>causal</td><td class="num">0.543</td><td class="num good">0.242</td><td class="num good">0.151</td></tr>
+  <tr><td>DR, second stage = linear</td><td>causal</td><td class="num good">0.240</td><td class="num good">0.118</td><td class="num good">0.042</td></tr>
+</table></div>
+<p class="note">Row 3 matters most. Give DR a second stage as big as the outcome model and it is no better than the T-learner, because the pseudo-outcome is unbiased but noisy. The gain appears when the second stage is <b>sized to \(\tau\)</b> (reasons ① and ②) and there is enough data to pay DR's variance cost: at 2k, the stump versions tie. On confounded logs the response model is also <i>biased</i>, which adds the previous post's failure on top of all five reasons.</p>
+
+<!-- ============================================================ -->
+<h2>3. Case study: budgeted personalization with delayed costs</h2>
+<p>Many platform decisions pay now and may cost later: more promotions, more notifications, more aggressive upsells, more ad load. The gain shows up immediately; the cost in engagement or retention shows up months later. The question is <b>whom to treat</b> under a budget on the delayed cost. The paper behind this post studies one instance, how much ad load to show each user, but nothing below depends on ads.</p>
+<div class="card"><b>Paper</b>W. Shi, C. Fu, Q. Xu, S. Chen, J. Zhang, Q. Zhu, Z. Hua, S. Yang. <a href="https://arxiv.org/abs/2410.12799" target="_blank"><i>Ads Supply Personalization via Doubly Robust Learning</i></a>. CIKM 2024 (<a href="https://doi.org/10.1145/3627673.3680035" target="_blank">DOI</a>). Deployed on live traffic at what the paper calls one of the world's largest social media platforms. All numbers in §3.5–3.7 come from this paper.</div>
+
+<h3>3.1 The decision is a budgeted allocation over effects <span class="tag">P1</span></h3>
+<div class="math">$$\max_{z}\ \sum_{i} \tau^{\text{gain}}(x_i)\, z_i \quad \text{s.t.} \quad \sum_{i} \tau^{\text{cost}}(x_i)\, z_i \le B,\qquad z_i\in\{0,1\}$$</div>
+<p>\(\tau^{\text{gain}}\) is the incremental short-term gain (revenue, conversions), \(\tau^{\text{cost}}\) the incremental long-term loss (engagement, retention), and \(B\) the total loss the platform accepts. It is a knapsack over effects, and it never asks for anyone's absolute value.</p>
+<div class="fig">
+<svg viewBox="0 0 680 230" role="img" aria-label="Two users identical when treated; after delay T the sensitive user's engagement drops sharply while the insensitive user's barely moves">
+  <line x1="70" y1="190" x2="650" y2="190" stroke="var(--muted)"/>
+  <line x1="70" y1="30" x2="70" y2="190" stroke="var(--muted)"/>
+  <text x="62" y="40" text-anchor="end" class="mut" font-size="12">high</text><text x="62" y="186" text-anchor="end" class="mut" font-size="12">low</text>
+  <text x="20" y="110" class="mut" font-size="12" transform="rotate(-90 20 110)" text-anchor="middle">engagement</text>
+  <line x1="200" y1="30" x2="200" y2="190" stroke="var(--line)" stroke-dasharray="4 4"/><text x="200" y="208" text-anchor="middle">t₀: treated</text>
+  <line x1="560" y1="30" x2="560" y2="190" stroke="var(--line)" stroke-dasharray="4 4"/><text x="560" y="208" text-anchor="middle">t₀ + T</text>
+  <path d="M70,70 L200,70 C300,72 400,86 560,92 L640,93" fill="none" stroke="var(--c2)" stroke-width="2.5"/>
+  <path d="M70,74 L200,74 C280,90 380,150 560,166 L640,168" fill="none" stroke="var(--c1)" stroke-width="2.5"/>
+  <text x="600" y="84" text-anchor="middle" style="fill:var(--c2)" font-size="12">insensitive user</text>
+  <text x="600" y="160" text-anchor="middle" style="fill:var(--c1)" font-size="12">sensitive user</text>
+  <text x="130" y="58" text-anchor="middle" class="mut" font-size="12">look identical</text>
+  <text x="380" y="224" text-anchor="middle" class="mut" font-size="12">same short-term gain for both; very different long-term cost</text>
+</svg>
+</div>
+<p class="cap">Figure 2 (redrawn from the post). The job is to tell these users apart before treating them.</p>
+
+<h3>3.2 Absolute outcomes are the wrong target <span class="tag">P2</span> <span class="tag">①</span> <span class="tag">②</span></h3>
+<pre>
+Y(0) = 1000 + large background variation
+Y(1) = 1002 + large background variation
+</pre>
+<p>Long-term engagement depends on seasonality, product launches, content supply, other teams' changes and macro events. A T-learner, \(\hat\tau = \hat Y(x,1)-\hat Y(x,0)\), needs two excellent models of all that to recover a difference of 2. Sensitivity to the treatment depends on a few things: historical tolerance, activity level, engagement pattern, cohort and recent exposure.</p>
+
+<h3>3.3 A small randomized budget buys a known propensity <span class="tag">P3</span> <span class="tag">④</span></h3>
+<div class="grid">
+  <div class="card"><b>Observational logs need</b><div class="math">$$\{Y(0),Y(1)\}\perp\!\!\!\perp W\mid X$$</div>An assumption, which is the previous post's conditional exchangeability. Existing allocation rules depend on user type, so it rarely holds.</div>
+  <div class="card"><b>A randomized bucket gives</b><div class="math">$$\{Y(0),Y(1)\}\perp\!\!\!\perp W,\quad e(x)=p$$</div>True by construction, with overlap everywhere.</div>
+</div>
+<div class="tablewrap"><table>
+  <tr><th>Dataset</th><th>Size</th><th>What it tells you</th></tr>
+  <tr><td>Observational</td><td class="num">100,000,000</td><td>\(P(X,W,Y)\): what the world looks like</td></tr>
+  <tr><td>Randomized</td><td class="num">100,000</td><td>also \(P(W\mid X)\), which you chose: what changes when you act</td></tr>
+</table></div>
+
+<h3>3.4 DR pseudo-outcomes with cross-fitting <span class="tag">③</span> <span class="tag">④</span></h3>
+<div class="math">$$\begin{aligned}\hat\varphi(X) = &\frac{W-p}{p(1-p)}\big(Y-\hat Y(X,W)\big)\\ +\ &\hat Y(X,1)-\hat Y(X,0)\end{aligned}$$</div>
+<p>Regress \(\hat\varphi\) on \(X\) to get the effect model. Cross-fitting makes sure a nuisance model never corrects residuals it was trained on.</p>
+<div class="fig">
+<svg viewBox="0 0 680 230" role="img" aria-label="Cross-fitting flow: data split in two halves; each half trains a nuisance model that builds pseudo-outcomes for the other half; two CATE models are averaged">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+  <g font-size="12.5">
+    <rect x="10" y="90" width="100" height="50" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="60" y="112" text-anchor="middle">randomized</text><text x="60" y="128" text-anchor="middle">data</text>
+    <rect x="150" y="30" width="90" height="40" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="195" y="55" text-anchor="middle">half A</text>
+    <rect x="150" y="160" width="90" height="40" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="195" y="185" text-anchor="middle">half B</text>
+    <rect x="280" y="30" width="120" height="40" rx="8" fill="var(--card)" stroke="var(--c2)"/><text x="340" y="48" text-anchor="middle">nuisance Ŷ</text><text x="340" y="63" text-anchor="middle" class="mut" font-size="11">trained on A</text>
+    <rect x="280" y="160" width="120" height="40" rx="8" fill="var(--card)" stroke="var(--c2)"/><text x="340" y="178" text-anchor="middle">nuisance Ŷ</text><text x="340" y="193" text-anchor="middle" class="mut" font-size="11">trained on B</text>
+    <rect x="440" y="30" width="110" height="40" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="495" y="48" text-anchor="middle">φ̂ on B</text><text x="495" y="63" text-anchor="middle" class="mut" font-size="11">→ effect model 1</text>
+    <rect x="440" y="160" width="110" height="40" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="495" y="178" text-anchor="middle">φ̂ on A</text><text x="495" y="193" text-anchor="middle" class="mut" font-size="11">→ effect model 2</text>
+    <rect x="585" y="95" width="88" height="40" rx="8" fill="var(--card)" stroke="var(--c3)"/><text x="629" y="113" text-anchor="middle">average</text><text x="629" y="128" text-anchor="middle" class="mut" font-size="11">at inference</text>
+  </g>
+  <line x1="110" y1="105" x2="148" y2="55" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="110" y1="125" x2="148" y2="178" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="240" y1="50" x2="278" y2="50" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="240" y1="180" x2="278" y2="180" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="400" y1="50" x2="438" y2="50" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="400" y1="180" x2="438" y2="180" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="550" y1="55" x2="595" y2="95" stroke="var(--muted)" marker-end="url(#a)"/>
+  <line x1="550" y1="175" x2="595" y2="135" stroke="var(--muted)" marker-end="url(#a)"/>
+  <text x="340" y="120" text-anchor="middle" class="mut" font-size="12">cross-fitting: a nuisance model never</text>
+  <text x="340" y="136" text-anchor="middle" class="mut" font-size="12">corrects residuals it was trained on</text>
+</svg>
+</div>
+<p class="cap">Figure 3 (redrawn from the post).</p>
+
+<h3>3.5 Robust when the outcome model is wrong <span class="tag">③</span> <span class="tag">④</span></h3>
+<p>The paper corrupts the outcome model's training labels with probability \(\beta\) on the public CRITEO-UPLIFT benchmark (an RCT dataset), then measures uplift ranking quality (AUUC).</p>
+<div class="fig">
+<svg viewBox="0 0 680 250" role="img" aria-label="AUUC vs outcome-model bias on CRITEO-UPLIFT: the T-learner falls from about 0.85 to 0.58 at 100% bias; DR stays flat near 0.85 to 0.87">
+  <g stroke="var(--line)"><line x1="90" y1="210" x2="640" y2="210"/><line x1="90" y1="165" x2="640" y2="165"/><line x1="90" y1="120" x2="640" y2="120"/><line x1="90" y1="75" x2="640" y2="75"/><line x1="90" y1="30" x2="640" y2="30"/></g>
+  <g font-size="12"><text x="82" y="214" text-anchor="end" class="mut">0.5</text><text x="82" y="169" text-anchor="end" class="mut">0.6</text><text x="82" y="124" text-anchor="end" class="mut">0.7</text><text x="82" y="79" text-anchor="end" class="mut">0.8</text><text x="82" y="34" text-anchor="end" class="mut">0.9</text>
+  <text x="90" y="228" text-anchor="middle">0%</text><text x="222" y="228" text-anchor="middle">25%</text><text x="355" y="228" text-anchor="middle">50%</text><text x="487" y="228" text-anchor="middle">75%</text><text x="620" y="228" text-anchor="middle">100%</text>
+  <text x="355" y="246" text-anchor="middle" class="mut">outcome-model bias β (probability a training label is modified)</text>
+  <text x="30" y="120" class="mut" transform="rotate(-90 30 120)" text-anchor="middle">AUUC</text></g>
+  <line x1="90" y1="48" x2="620" y2="48" stroke="var(--c3)" stroke-width="2.5"/>
+  <polyline points="90,52.5 514,75 620,178.5" fill="none" stroke="var(--c1)" stroke-width="2.5"/>
+  <g fill="var(--c1)"><circle cx="90" cy="52.5" r="4"/><circle cx="514" cy="75" r="4"/><circle cx="620" cy="178.5" r="4"/></g>
+  <text x="300" y="40" text-anchor="middle" style="fill:var(--c3)" font-size="12">DR framework: 0.86 at β = 0% and at β = 100%</text>
+  <text x="440" y="100" text-anchor="middle" style="fill:var(--c1)" font-size="12">T-learner</text>
+  <text x="612" y="196" text-anchor="end" style="fill:var(--c1)" font-size="12">0.57</text>
+</svg>
+</div>
+<p class="cap">Figure 4. Endpoints from the paper's Table 1 (T-learner 0.85 → 0.57, DR 0.86 → 0.86); the β = 80% point (≈ 0.80) is read approximately from the post's figure.</p>
+
+<h3>3.6 The price: variance, so it needs scale</h3>
+<p>The correction contains \(Y-\hat Y\), whose spread grows with the long-horizon variance. The horizon <i>helps</i> the bias argument and <i>hurts</i> the variance argument. The cure is sample size: DR improves with data while the T-learner stays flat. A better nuisance model still lowers variance (paper Table 3, product data, AUCC):</p>
+<div class="tablewrap"><table>
+  <tr><th>Nuisance model</th><th>constant</th><th>random forest</th><th>MLP</th></tr>
+  <tr><td>AUCC</td><td class="num">0.63</td><td class="num">0.77</td><td class="num">0.80</td></tr>
+</table></div>
+<p>So the nuisance model "doesn't need to be correct", but it does still matter. The condition is <b>long horizon at scale</b>.</p>
+
+<h3>3.7 Result: more accurate <i>and</i> cheaper <span class="tag">①</span> <span class="tag">③</span> <span class="tag">⑤</span></h3>
+<p>The usual trade-off is that a better model costs more. Here the causal framework moved both in the right direction at once.</p>
+<div class="grid">
+  <div class="card"><b>More accurate</b>
+    <ul style="margin:4px 0 0">
+      <li>Product data: AUCC <b>0.77</b> vs 0.63 for the best baseline, which the paper reports as about a 20% improvement.</li>
+      <li>About <b>40% more revenue gain</b> at most operating points of the revenue-vs-engagement-cost curve.</li>
+      <li>Robust to a corrupted outcome model: AUUC 0.86 → <b>0.86</b> while baselines fall as far as 0.57.</li>
+      <li>Online: <b>+13.8% / +19.0%</b> on two revenue-to-engagement-loss efficiency metrics in a one-month A/B test, and <b>+12.4% / +20.2%</b> in a hold-out at least four months after launch.</li>
+    </ul></div>
+  <div class="card"><b>Cheaper</b>
+    <ul style="margin:4px 0 0">
+      <li><b>Random forests</b> for both the nuisance and effect models. They beat the deep causal baselines (CEVAE, Dragonnet).</li>
+      <li>The paper says this "significantly saves" compute compared with DNN implementations, and was chosen over a direct ranking model that would need "non-trivial computing resources". It gives no latency or FLOPs numbers.</li>
+      <li>Data cost: a small randomized slice instead of a larger model trying to recover effects from biased logs. In the paper's words, DR learning turns the cost of the experiment into savings in model complexity.</li>
+    </ul></div>
+</div>
+<div class="tablewrap"><table>
+  <tr><th>Method</th><th>Type</th><th>Product AUCC</th><th>CRITEO AUUC, clean</th><th>CRITEO AUUC, β = 100%</th></tr>
+  <tr><td>S-learner (RF)</td><td>response</td><td class="num">0.51</td><td class="num">0.86</td><td class="num">0.81</td></tr>
+  <tr><td>T-learner (RF)</td><td>response</td><td class="num">0.62</td><td class="num">0.85</td><td class="num warn">0.57</td></tr>
+  <tr><td>X-learner (RF)</td><td>response-based</td><td class="num">0.63</td><td class="num">0.87</td><td class="num">0.72</td></tr>
+  <tr><td>CEVAE (DNN)</td><td>deep causal</td><td class="num">0.50</td><td class="num">0.82</td><td class="num">0.63</td></tr>
+  <tr><td>Dragonnet (DNN)</td><td>deep causal</td><td class="num">0.62</td><td class="num">0.85</td><td class="num">0.65</td></tr>
+  <tr><td><b>DR framework (RF)</b></td><td>causal</td><td class="num good"><b>0.77</b></td><td class="num">0.86</td><td class="num good"><b>0.86</b></td></tr>
+</table></div>
+<p class="note">Sources: paper Tables 1, 2 and 4, and §5.4–5.6. The online metrics are reported as relative changes on unnamed efficiency metrics, without confidence intervals. On clean data every method is about equally good; the gaps open on the harder product data and under a wrong outcome model. That is reasons ① and ③ at work: the effect model doesn't have to inherit the outcome model's errors. Because the problem is framed as learning \(\tau\), the model can be sized to \(\tau\) (reason ①), which is why forests are enough. The budget is spent where information is missing: poor overlap, uncertain or disputed effects, high decision value.</p>
+
+<!-- ============================================================ -->
+<h2>4. Extensions: self-improving agents and chip design</h2>
+<div class="tablewrap"><table>
+  <tr><th></th><th>Case study: delayed-cost personalization</th><th>Agents and RSI</th><th>Chip design</th></tr>
+  <tr><td>Unit</td><td>a user</td><td>a decision point in a trajectory or research loop</td><td>a design block</td></tr>
+  <tr><td>Decision \(W\)</td><td>treat or not (e.g. higher ad load)</td><td>tool call, verify, retrieval depth, which experiment, data mix</td><td>tool setting, flow choice, macro placement</td></tr>
+  <tr><td>Outcome \(Y\)</td><td>engagement months later</td><td>task success; next model's capability</td><td>post-route PPA after signoff</td></tr>
+  <tr><td>Why \(Y\) is noisy</td><td>seasonality, launches</td><td>task difficulty, later decisions, training noise</td><td>tool "chaos": seeds and tiny changes swing results</td></tr>
+  <tr><td>Why logs are confounded</td><td>allocation rules depend on user type</td><td>actions chosen by how hard things look</td><td>aggressive settings used on hard designs</td></tr>
+  <tr><td>Source of known propensity</td><td>randomized bucket</td><td><b>the agent's own sampling probability</b></td><td>randomized autotuner</td></tr>
+  <tr><td>Scale</td><td>billions of users</td><td>many rollouts; few training runs</td><td>few designs, many runs per design</td></tr>
+</table></div>
+
+<h3>4.1 Agents and RSI</h3>
+<p>The unit is a <b>decision point</b> \(s\). Its \(W\) is a meta-action: call a tool, verify, retrieve 3 vs 10, think longer, run experiment A or B, change the data mix. Agents have two properties the case study lacks, and both make the method cheaper.</p>
+<div class="grid">
+  <div class="card"><b>The logging policy is known exactly</b>The agent chose \(W\) by sampling from its own distribution \(\pi(\cdot\mid s)\), and \(s\) is fully logged. Record that probability, and the logs <i>are</i> a randomized experiment.</div>
+  <div class="card"><b>The state can be snapshotted</b>Restoring a checkpoint and changing only \(W\) is an exact intervention, and running both branches observes \(Y(1)\) and \(Y(0)\) for the same state.</div>
+</div>
+
+<h3>Record action probabilities as propensity scores <span class="tag">④</span></h3>
+<div class="math">$$e(s) = \pi_b(W{=}1\mid s) = \sum_{\text{outputs } o \,\mapsto\, W=1} \tilde\pi(o\mid s)$$</div>
+<p>Here \(\tilde\pi\) is the distribution after temperature, top-p and top-k truncation. Because \(W\) depends only on the logged context \(s\) plus sampling noise, \(Y(w)\perp\!\!\!\perp W\mid s\) holds <b>by construction</b>. The orange edge in Figure 1 disappears without any extra experiment. A pseudo-outcome built with \(e(s)\) can then be regressed on compressed features \(x=f(s)\), since \(\mathbb{E}[\hat\varphi\mid s]=\tau(s)\).</p>
+<pre>
+log = {
+  "state_id":   snapshot_id,       # restorable
+  "features":   f(s),              # for the τ model
+  "action":     W,
+  "propensity": p_tilde(W=1 | s),  # after temp/top-p
+  "policy_ver": version, "sampler": config,
+  "outcome":    Y,                 # filled in later
+}
+</pre>
+<p class="note">Things that break it: probabilities logged from a different sampler than the one used; greedy decoding (\(e\in\{0,1\}\), no overlap); data from humans or other systems without propensities; and multiplying weights across a whole trajectory. Reweight <b>one decision at a time</b> to estimate its effect under the current downstream policy. In the same toy simulation, trajectory-level effective sample size collapsed from 17,646 to 0 over 20 decisions.</p>
+
+<h3>Randomize where overlap is poor <span class="tag">P3</span></h3>
+<p>Agents are often near-deterministic on meta-decisions (\(e(s)\approx 0.99\)), so the weights \(1/e\) explode. At chosen decision points, mix in a known exploration rate. This is the case study's randomized bucket, applied per decision point instead of per user:</p>
+<div class="math">$$\pi_{\text{explore}}(W\mid s) = (1-\epsilon)\,\pi(W\mid s) + \epsilon\cdot\tfrac{1}{2}, \qquad e(s)\in\big[\tfrac{\epsilon}{2},\,1-\tfrac{\epsilon}{2}\big].$$</div>
+
+<h3>Branch from snapshots, with paired arms and shared seeds <span class="tag">③</span></h3>
+<div class="fig">
+<svg viewBox="0 0 680 200" role="img" aria-label="A trajectory runs to a decision point, the state is snapshotted, a coin picks the action, and both branches run to completion">
+  <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+  <g fill="var(--card)" stroke="var(--muted)"><circle cx="40" cy="100" r="12"/><circle cx="110" cy="100" r="12"/><circle cx="180" cy="100" r="12"/></g>
+  <line x1="52" y1="100" x2="96" y2="100" stroke="var(--muted)" marker-end="url(#b)"/><line x1="122" y1="100" x2="166" y2="100" stroke="var(--muted)" marker-end="url(#b)"/>
+  <line x1="192" y1="100" x2="232" y2="100" stroke="var(--muted)" marker-end="url(#b)"/>
+  <rect x="236" y="76" width="124" height="48" rx="8" fill="var(--card)" stroke="var(--c1)" stroke-width="2"/><text x="298" y="96" text-anchor="middle">snapshot sₜ</text><text x="298" y="113" text-anchor="middle" class="mut" font-size="11">coin: W ~ Bern(p)</text>
+  <path d="M360,92 C390,62 405,50 440,50" fill="none" stroke="var(--c2)" stroke-width="2" marker-end="url(#b)"/>
+  <path d="M360,108 C390,138 405,150 440,150" fill="none" stroke="var(--c3)" stroke-width="2" marker-end="url(#b)"/>
+  <text x="400" y="40" text-anchor="middle" style="fill:var(--c2)" font-size="12">W = 1</text>
+  <text x="400" y="172" text-anchor="middle" style="fill:var(--c3)" font-size="12">W = 0</text>
+  <line x1="444" y1="50" x2="590" y2="50" stroke="var(--c2)" stroke-dasharray="5 4"/><line x1="444" y1="150" x2="590" y2="150" stroke="var(--c3)" stroke-dasharray="5 4"/>
+  <text x="517" y="42" text-anchor="middle" class="mut" font-size="11">T steps, shared seeds</text><text x="517" y="166" text-anchor="middle" class="mut" font-size="11">T steps, shared seeds</text>
+  <rect x="595" y="32" width="70" height="36" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="630" y="55" text-anchor="middle">Y(1)</text>
+  <rect x="595" y="132" width="70" height="36" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="630" y="155" text-anchor="middle">Y(0)</text>
+  <text x="110" y="135" text-anchor="middle" class="mut" font-size="12">shared prefix</text>
+</svg>
+</div>
+<p class="cap">Figure 5. Everything decided before the branch cancels in \(Y(1)-Y(0)\). Shared seeds and cached tool responses after the branch remove part of the remaining noise.</p>
+<div class="math">$$\mathrm{Var}\big(Y(1)-Y(0)\big) = \mathrm{Var}\,Y(1) + \mathrm{Var}\,Y(0) - 2\,\mathrm{Cov}\big(Y(1),Y(0)\big)$$</div>
+
+<h3>Learn \(\tau\) with a small DR model, using logs as the nuisance <span class="tag">①</span> <span class="tag">②</span> <span class="tag">③</span></h3>
+<pre>
+mu = fit_outcome_model(all_logs)       # crude is fine
+for row in randomized_or_logged_with_propensity:
+    e   = row.propensity
+    res = row.Y - mu(row.s, row.W)
+    phi = (row.W - e) / (e * (1 - e)) * res \
+          + mu(row.s, 1) - mu(row.s, 0)
+    data.append((row.features, phi))
+tau = fit_small_model(data)            # sized to τ
+act = tau(features(s)) > cost(s)
+</pre>
+<p>Size the second stage to the decision, not to the world. Whether verification helps may depend on a handful of features: task type, edit size, test coverage of the touched code, the agent's stated uncertainty, remaining budget. Predicting success itself would need a model that understands the whole repository.</p>
+
+<h3>Select, audit and spend on effect-shaped criteria <span class="tag">⑤</span> <span class="tag">P4</span></h3>
+<ul>
+  <li>Choose \(\tau\) models by R-loss or by agreement with held-out <b>paired</b> branches, never by outcome MSE.</li>
+  <li>Compare the reward or value model with the interventional \(\hat\tau\). Where they <b>disagree in sign</b>, the reward model is extrapolating or confounded. That is the previous post's diagnostic question, run as a test.</li>
+  <li>Spend rollouts by value of information. A fixed-precision estimate costs roughly \(T^2\) (longer rollouts and more variance), so prioritize poor overlap, states the RL policy is moving into, disagreement, and high stakes. Use surrogates such as intermediate test pass rates or small-scale runs, and validate them against occasional full runs.</li>
+</ul>
+<div class="math">$$\text{intervene on decision type } k \iff P(\text{sign wrong})\cdot|\tau_k - c_k|\cdot\text{frequency}\cdot\text{stakes} > \text{rollout cost}$$</div>
+
+<h3>What changes in RSI specifically</h3>
+<div class="grid">
+  <div class="card"><b>The evaluator is optimized too</b>Each generation trains on what the previous judge preferred, so a confounded feature compounds across generations. Keep a held-out, randomized, externally verified check that the improving system never sees.</div>
+  <div class="card"><b>Overlap thins across generations</b>Every new model leaves the support of the data its evaluators were trained on. Re-estimate \(\tau\) with fresh interventions each round instead of reusing old reward models.</div>
+</div>
+<p class="note">Toy check for a "skip verification" decision: a value model trained on 200k confounded logs has \(\tau\)-RMSE 0.72 at every horizon, while DR on 1k randomized branches gets 0.06 at \(T=1\) and 0.28 at \(T=200\).</p>
+
+<h3>4.2 Chip design: long horizon without scale</h3>
+<p>A physical-design flow runs synthesis, placement, clock-tree synthesis, routing and signoff. Early decisions show their effect only at signoff, hours or days later. All three properties hit hard. Logs are confounded, because engineers use aggressive settings on designs that are already hard to close. The environment is partly observed: final timing is unknown until signoff, so the flow optimizes proxies such as wirelength and congestion estimates. And it is noisy: EDA tools are notoriously sensitive, and a different seed or a tiny change can swing the result.</p>
+<div class="grid">
+  <div class="card"><b>Checkpoints are exact interventions</b>Save the database after placement and branch with one setting changed. Same netlist, same floorplan. This is cleaner than any agent snapshot.</div>
+  <div class="card"><b>Randomize the autotuner</b>Bayesian optimization is deterministic given its history, so its propensities are 0 or 1 and DR can't use them. Use Thompson sampling or a reserved random slice, and log the probabilities.</div>
+  <div class="card"><b>Shared seeds across arms</b>Run both arms on the same seed set so tool chaos affects them alike. Average over several seeds, because a single paired run measures the effect plus one butterfly.</div>
+  <div class="card"><b>Validate the proxy</b>Post-placement timing is a cheap surrogate for signoff, but proxies can be gamed. The debate over RL macro placement (Mirhoseini et al., 2021; Cheng et al., 2023) turned on how well proxy cost tracks post-route results. Keep some runs going to signoff.</div>
+</div>
+<p><b>The missing piece is scale.</b> The case study had billions of users. A company tapes out tens to hundreds of blocks, with many runs per block but few independent units. DR's variance cost (§3.6) bites hard, so the remedy is to pool and to inject knowledge:</p>
+<ul>
+  <li><b>Hierarchical models</b> that pool effects across design families and process nodes.</li>
+  <li><b>Domain priors</b> as structure for the \(\tau\) model, for example "this option helps at high utilization".</li>
+  <li><b>Fractional factorial designs</b> for interacting tool parameters, instead of one setting at a time.</li>
+  <li><b>Re-estimation</b> when tool versions or process nodes change, since old effects may not transfer.</li>
+</ul>
+
+<h2>Takeaway</h2>
+<blockquote>Many long-horizon decisions share one shape: a small decision, a small effect, a late and noisy outcome, confounded logs and expensive experiments. For that shape, learn the effect, not the outcome. A causal model inherits the simplicity of \(\tau\), aims its loss at the decision, removes the baseline before learning, uses the known assignment mechanism, and is selected on what the decision needs. A small randomized budget makes this work for platform personalization at scale. Agents make it cheap: record the probability of every action, randomize where overlap is poor, and branch from snapshots. Chip design shows its limit: without scale, pool across designs and lean on domain knowledge.</blockquote>
+<p class="note">The lesson is not that experimental data beats observational data. Observational data gives coverage and a nuisance model; a small intervention set gives what changes when you act. Previous post: <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a>. References: Kennedy (2023) on the DR-learner; Nie &amp; Wager (2021) on the R-learner; Künzel et al. (2019) on meta-learners; Athey et al. (2019) on surrogate indices.</p>
+</div>

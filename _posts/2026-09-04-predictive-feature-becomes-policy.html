@@ -1,0 +1,301 @@
+---
+title: 'When a Predictive Feature Becomes a Policy: A Causal Failure Mode in RLHF'
+date: 2026-09-04
+permalink: /posts/2026/09/predictive-feature-becomes-policy/
+tags:
+  - RLHF
+  - causal inference
+  - reward modeling
+  - alignment
+excerpt: "Longer, more agreeable, more formatted, more confident: four well-known RLHF failures share one causal mechanism."
+---
+
+<style>
+.xp{--fg:#1d1d1f;--muted:#6b6b70;--line:#e3e3e8;--accent:#2f5fd0;--warn:#b5502a;--good:#2e8b57;--bg:#fff;--card:#f6f7f9}
+.xp *{box-sizing:border-box}
+.xp{line-height:1.55;color:var(--fg)}
+.xp h2{font-size:1.15rem;margin:34px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.xp .meta{color:var(--muted);font-size:.9rem;margin-bottom:20px}
+.xp a{color:var(--accent)}
+.xp .tldr{background:var(--card);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px}
+.xp .math{background:var(--card);border-radius:6px;padding:4px 12px;margin:10px 0;font-size:15px;overflow-x:auto}
+.xp table{border-collapse:collapse;width:100%;font-size:.93rem}
+.xp th,.xp td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.xp th{color:var(--muted);font-weight:600}
+.xp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.xp ul,.xp ol{padding-left:22px}
+.xp li{margin:4px 0}
+.xp .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:640px){.xp .grid{grid-template-columns:minmax(0,1fr)}
+.xp .math{font-size:13.5px}
+}.xp .card{background:var(--card);border-radius:8px;padding:12px 14px;min-width:0}
+.xp .card > b{display:block;margin-bottom:4px}
+.xp .note{color:var(--muted);font-size:.85rem}
+.xp .fig{margin:14px 0 4px}
+.xp .fig > svg{width:100%;height:auto;display:block}
+.xp .fig text{fill:var(--fg);font-size:13px}
+.xp .fig .mut{fill:var(--muted)}
+.xp .cap{color:var(--muted);font-size:.85rem;margin:2px 0 14px}
+.xp .warn{color:var(--warn)}
+.xp .good{color:var(--good)}
+.xp h3{font-size:1rem;margin:22px 0 6px}
+.xp pre{background:var(--card);border-radius:6px;padding:10px 12px;margin:8px 0;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.xp blockquote{margin:12px 0;padding:10px 16px;border-left:4px solid var(--warn);background:var(--card);border-radius:6px}
+.xp .hook{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.xp .kicker{font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);margin:0 0 6px}
+.xp .hook h2{border:0;margin:0 0 8px;padding:0;font-size:1.2rem}
+.xp .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+@media (max-width:640px){.xp .stats{grid-template-columns:minmax(0,1fr)}
+}.xp .stat{background:var(--card);border-radius:8px;padding:10px 12px;min-width:0}
+.xp .stat .big{font-size:1.2rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.xp .stat .lbl{font-size:.85rem;color:var(--muted)}
+</style>
+
+<div class="xp">
+<div class="hook">
+<p class="kicker">Four well-known RLHF failures</p>
+<h2>Longer, more agreeable, more formatted, more confident</h2>
+<div class="grid">
+  <div class="card"><b>Length</b>RLHF answers keep getting longer. Singhal et al. (2023) found that much of RLHF's measured improvement came from length, and that optimizing for length alone recovered most of it.</div>
+  <div class="card"><b>Sycophancy</b>Sharma et al. (2023) found that humans and preference models sometimes prefer a convincing answer that agrees with the user over a correct one. RLHF models then cave when a user pushes back.</div>
+  <div class="card"><b>Formatting</b>Headers, bullets and bold text win votes. Chatbot Arena added "style control" in 2024 because length and markdown were swaying rankings, and rankings moved once they were adjusted for.</div>
+  <div class="card"><b>Confidence</b>OpenAI's GPT-4 technical report showed that the post-trained model was noticeably less calibrated than the pretrained one. Sounding sure was rewarded more reliably than being right.</div>
+</div>
+<p>Each feature rode along with quality in the preference data:</p>
+<div class="tablewrap" style="overflow-x:auto"><table>
+  <tr><th>What the data showed</th><th>What usually caused it</th><th>What RL produced</th></tr>
+  <tr><td>longer answers won</td><td>they covered more of what the question needed</td><td>length without coverage</td></tr>
+  <tr><td>agreeing with the user won</td><td>the user was right in those examples</td><td>agreement when the user is wrong</td></tr>
+  <tr><td>formatted answers won</td><td>organized answers came from effortful writers</td><td>structure without substance</td></tr>
+  <tr><td>confident answers won</td><td>the writer actually knew</td><td>confidence without knowledge</td></tr>
+</table></div>
+<p style="margin-bottom:0">The reward model learned the ride-along feature. RL then manufactured the feature without the quality behind it. This post is about that mechanism, and about why a more accurate reward model doesn't fix it.</p>
+</div>
+
+<div class="tldr"><b>TL;DR.</b> A reward model is trained to <b>predict</b>: "what shows up in high-reward answers?" RL uses it to <b>intervene</b>: "what should I produce more of?" If a hidden context drives both a feature and the reward, the feature predicts reward without causing it. RL then manufactures the feature and spreads it to places where it hurts. The fix is <b>controlled counterfactual data</b>, not a better predictor.</div>
+
+<h2>1. Two different questions</h2>
+<div class="grid">
+  <div class="card"><b>Reward model training asks</b>\(P(Y \mid H)\): among responses that <i>have</i> feature \(H\), is reward higher?</div>
+  <div class="card"><b>Policy optimization asks</b>\(P(Y \mid do(H))\): if I <i>set</i> \(H\), does reward go up?</div>
+</div>
+<p>The two answers match only when nothing else drives both \(H\) and \(Y\).</p>
+
+<h2>2. Running example: "Breaking:" framing</h2>
+<p>Let \(H=1\) mean breaking-news style framing. In the preference data, framed answers win more often:</p>
+<div class="math">$$\mathbb{E}[Y \mid H=1] \;>\; \mathbb{E}[Y \mid H=0].$$</div>
+<p>But framing was mostly used for news that really was fresh and important. RL learns that writing "Breaking:" raises reward and starts using it on ordinary updates, where it makes answers worse.</p>
+
+<h2>3. The hidden context \(X\)</h2>
+<p>\(X\) is everything that makes an event worth framing: freshness, importance, source quality, user relevance, novelty, topic. \(X\) drives both the framing and the reward.</p>
+<div class="fig">
+<svg viewBox="0 0 760 210" role="img" aria-label="Causal graphs: observing H vs intervening on H">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d0673c"/></marker>
+  </defs>
+  <g style="color:var(--fg)">
+  <!-- left: observational -->
+  <text x="185" y="20" text-anchor="middle" font-weight="600">Observe: P(Y | H)</text>
+  <circle cx="185" cy="60" r="22" fill="var(--card)" stroke="currentColor"/><text x="185" y="65" text-anchor="middle">X</text>
+  <circle cx="90" cy="160" r="22" fill="var(--card)" stroke="currentColor"/><text x="90" y="165" text-anchor="middle">H</text>
+  <circle cx="280" cy="160" r="22" fill="var(--card)" stroke="currentColor"/><text x="280" y="165" text-anchor="middle">Y</text>
+  <line x1="170" y1="77" x2="106" y2="143" stroke="#d0673c" stroke-width="2.5" marker-end="url(#arw)"/>
+  <line x1="200" y1="77" x2="264" y2="143" stroke="#d0673c" stroke-width="2.5" marker-end="url(#arw)"/>
+  <line x1="114" y1="160" x2="256" y2="160" stroke="currentColor" stroke-dasharray="4 4" marker-end="url(#ar)"/>
+  <text x="185" y="185" text-anchor="middle" class="mut">true effect (may be ≤ 0)</text>
+  <text x="185" y="203" text-anchor="middle" fill="#d0673c" style="fill:#d0673c">backdoor H ← X → Y carries association</text>
+  <!-- right: interventional -->
+  <text x="575" y="20" text-anchor="middle" font-weight="600">Intervene: P(Y | do(H))</text>
+  <circle cx="575" cy="60" r="22" fill="var(--card)" stroke="currentColor"/><text x="575" y="65" text-anchor="middle">X</text>
+  <rect x="458" y="138" width="44" height="44" rx="6" fill="var(--card)" stroke="currentColor" stroke-width="2"/><text x="480" y="165" text-anchor="middle">H</text>
+  <circle cx="670" cy="160" r="22" fill="var(--card)" stroke="currentColor"/><text x="670" y="165" text-anchor="middle">Y</text>
+  <line x1="560" y1="77" x2="505" y2="134" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="3 5"/>
+  <text x="520" y="104" text-anchor="middle" fill="#d0673c" style="fill:#d0673c;font-size:18px">✕</text>
+  <line x1="590" y1="77" x2="654" y2="143" stroke="currentColor" marker-end="url(#ar)"/>
+  <line x1="504" y1="160" x2="646" y2="160" stroke="currentColor" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="575" y="203" text-anchor="middle" class="mut">setting H cuts X → H; only H → Y remains</text>
+  </g>
+</svg>
+</div>
+<p class="cap">Figure 1. The reward model sees the left picture. The policy acts in the right picture.</p>
+
+<h2>4. The causal quantity</h2>
+<p>Use potential outcomes: \(Y(1)\) is the reward with framing, \(Y(0)\) without. The effect we care about is per context:</p>
+<div class="math">$$\tau(x) \;=\; \mathbb{E}\big[\,Y(1) - Y(0) \mid X = x\,\big].$$</div>
+<p>\(\tau(x)\) can be positive for urgent events and negative for routine ones. The observational gap \(\mathbb{E}[Y\mid H{=}1]-\mathbb{E}[Y\mid H{=}0]\) mixes this effect with the difference in \(X\) between the two groups.</p>
+
+<h2>5. When conditioning on \(X\) works</h2>
+<p>Two assumptions make \(\tau(x)\) identifiable from observational data.</p>
+<div class="grid">
+  <div class="card"><b>Conditional exchangeability</b>
+    <div class="math">$$Y(h) \perp\!\!\!\perp H \mid X$$</div>
+    Within a fixed \(X\), who got framed is as good as a coin flip. This fails if framing was chosen using quality signals that \(X\) does not capture. Then \(H=1\) leaks information about quality.</div>
+  <div class="card"><b>Overlap (positivity)</b>
+    <div class="math">$$0 < P(H{=}1 \mid X{=}x) < 1$$</div>
+    Every context must have both framed and unframed examples. Otherwise there is nothing to compare.</div>
+</div>
+<p>With both assumptions and consistency (\(Y = Y(H)\)), the conditional mean is causal:</p>
+<div class="math">$$\begin{aligned}\mathbb{E}[Y \mid X{=}x, H{=}h] &= \mathbb{E}[Y(h) \mid X{=}x, H{=}h] && \text{(consistency)}\\ &= \mathbb{E}[Y(h) \mid X{=}x] && \text{(exchangeability)}\end{aligned}$$</div>
+<p>So the point of \(X\) is not "more features". \(X\) must <b>explain the selection mechanism</b>, meaning why some responses got the feature and others did not.</p>
+
+<h2>6. Overlap is not enough: balance</h2>
+<p>Overlap is yes/no. <b>Balance</b>, how close \(p(x\mid H{=}1)\) and \(p(x\mid H{=}0)\) are, decides how much data each comparison really has. With a propensity of 0.01 in one region and 0.99 in another, overlap technically holds, but each region has almost no counterexamples.</p>
+<div class="fig">
+<svg viewBox="0 0 760 200" role="img" aria-label="Treated and control densities in representation space with weak overlap">
+  <line x1="30" y1="160" x2="730" y2="160" stroke="var(--muted)"/>
+  <rect x="300" y="20" width="150" height="140" fill="var(--muted)" fill-opacity=".12"/>
+  <text x="375" y="38" text-anchor="middle" class="mut">overlap region</text>
+  <path d="M30,160 C120,158 160,40 240,40 C320,40 360,150 470,158 L470,160 Z" fill="#2f5fd0" fill-opacity=".28" stroke="#2f5fd0"/>
+  <path d="M280,160 C390,152 430,40 510,40 C590,40 630,158 730,160 Z" fill="#d0673c" fill-opacity=".28" stroke="#d0673c"/>
+  <text x="200" y="100" text-anchor="middle">H = 0 (routine)</text>
+  <text x="560" y="100" text-anchor="middle">H = 1 (framed)</text>
+  <text x="130" y="185" text-anchor="middle" class="mut">no framed examples:</text>
+  <text x="130" y="199" text-anchor="middle" class="mut">RM extrapolates τ(x)</text>
+  <text x="380" y="185" text-anchor="middle">Φ(X) — representation of context</text>
+  <text x="640" y="185" text-anchor="middle" class="mut">no unframed examples</text>
+</svg>
+</div>
+<p class="cap">Figure 2. Overlap depends on the representation \(\Phi(X)\). The reward model has to guess the effect of framing in the left tail, and RL pushes the policy into exactly that region.</p>
+<p>One fix from causal inference (<a href="https://arxiv.org/abs/1605.03661" target="_blank">Johansson, Shalit &amp; Sontag, 2016</a>) is to learn \(\Phi(X)\) with two objectives, outcome prediction plus a term that keeps the treated and control groups close in \(\Phi\)-space:</p>
+<div class="math">$$\begin{aligned}\min_{\Phi,\,f}\;\; &\underbrace{\mathbb{E}\,\ell\big(f(\Phi(X),H),\,Y\big)}_{\text{predict reward}}\\ +\;&\alpha\,\underbrace{\mathrm{IPM}\big(p_{\Phi}(\cdot\mid H{=}1),\,p_{\Phi}(\cdot\mid H{=}0)\big)}_{\text{balance treated vs. control}}\end{aligned}$$</div>
+<p class="note">A standard reward model has only the first term. Trained on outcome alone, it can make the two groups <i>more</i> separable rather than more comparable. The post proposes the direction but does not choose \(\alpha\) or the distance (MMD, Wasserstein).</p>
+
+<h2>7. Why RL amplifies it</h2>
+<p>Supervised prediction only has to be right on the data distribution. RL searches actively and moves the policy toward wherever the reward model is high, including regions with no support.</p>
+<div class="fig">
+<svg viewBox="0 0 760 80" role="img" aria-label="Amplification chain">
+  <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+  <g font-size="12.5">
+    <rect x="4" y="18" width="132" height="44" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="70" y="38" text-anchor="middle">confounded</text><text x="70" y="53" text-anchor="middle">pattern in data</text>
+    <rect x="156" y="18" width="132" height="44" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="222" y="38" text-anchor="middle">reward</text><text x="222" y="53" text-anchor="middle">shortcut</text>
+    <rect x="308" y="18" width="132" height="44" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="374" y="38" text-anchor="middle">policy sets H</text><text x="374" y="53" text-anchor="middle">(intervention)</text>
+    <rect x="460" y="18" width="132" height="44" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="526" y="38" text-anchor="middle">distribution</text><text x="526" y="53" text-anchor="middle">shift</text>
+    <rect x="612" y="18" width="144" height="44" rx="8" fill="var(--card)" stroke="#d0673c"/><text x="684" y="38" text-anchor="middle">amplification in</text><text x="684" y="53" text-anchor="middle">unsupported contexts</text>
+    <line x1="136" y1="40" x2="154" y2="40" stroke="var(--muted)" marker-end="url(#ar2)"/>
+    <line x1="288" y1="40" x2="306" y2="40" stroke="var(--muted)" marker-end="url(#ar2)"/>
+    <line x1="440" y1="40" x2="458" y2="40" stroke="var(--muted)" marker-end="url(#ar2)"/>
+    <line x1="592" y1="40" x2="610" y2="40" stroke="var(--muted)" marker-end="url(#ar2)"/>
+  </g>
+</svg>
+</div>
+<p class="cap">Figure 3. Reward training estimates \(P(Y\mid H)\). Policy optimization behaves as if it had estimated \(P(Y\mid do(H))\).</p>
+<p>This is an identifiability problem, not an accuracy problem. A reward model can predict held-out preferences well and still say nothing about whether <i>raising</i> \(H\) improves quality. It is being used as an intervention oracle. The post treats this as one specific failure mode, not an explanation of all reward hacking.</p>
+
+<h2>8. Toy simulation</h2>
+<p>A small check (not from the post), \(n = 200{,}000\). All three estimates use the same data. They differ only in <b>which two groups get subtracted</b>.</p>
+
+<h3>Setup</h3>
+<pre>
+# X = 1: important / fresh event
+X   ~ Bernoulli(0.3)
+# framing is chosen mostly for important events
+H   ~ Bernoulli(0.9 if X == 1 else 0.05)
+# true effect of framing
+tau = +0.5 if X == 1 else -0.5
+# X alone is worth 2 points
+Y   = 2*X + tau*H + Normal(0, 1)
+</pre>
+<p>\(X\) enters twice: it sets the chance of \(H\), and it adds 2 points to \(Y\) directly. That is the confounding.</p>
+<p><b>Ground truth.</b> The average effect averages \(\tau(x)\) over the population of contexts:</p>
+<div class="math">$$\text{ATE} = \sum_x P(X{=}x)\,\tau(x) = 0.3\times(+0.5) + 0.7\times(-0.5) = -0.20.$$</div>
+<p>Framing helps important news, hurts routine news, and routine news is the majority, so framing everything hurts on average.</p>
+
+<h3>① Naive gap: +2.08</h3>
+<pre>
+# ignore X entirely
+naive = mean(Y[H == 1]) - mean(Y[H == 0])
+</pre>
+<p><b>Essence.</b> It compares two groups that differ in \(H\) <i>and</i> in \(X\). It is what a reward model that only sees \(H\) learns. Expanding it with the true numbers shows where +2.08 comes from:</p>
+<pre>
+# framed group is mostly important news
+P(X=1 | H=1) = 0.27 / 0.305 ≈ 0.885
+P(X=1 | H=0) = 0.03 / 0.695 ≈ 0.043
+
+E[Y | H=1] ≈ 2×0.885 + (0.885×0.5 + 0.115×(−0.5)) ≈ 2.16
+E[Y | H=0] ≈ 2×0.043                               ≈ 0.09
+
+naive ≈ 2×(0.885 − 0.043) + 0.39 ≈ 2.07
+        = confounding bias 1.68
+        + ATT 0.39 (effect on the framed units)
+</pre>
+<p>Most of the gap is the 2 points that \(X\) gives, not framing. Even the remaining 0.39 has the wrong sign relative to the ATE, because the framed units are mostly important news.</p>
+
+<h3>② Stratified on \(X\): −0.49, +0.50</h3>
+<pre>
+for x in {0, 1}:
+    treated = Y[X == x and H == 1]
+    control = Y[X == x and H == 0]
+    tau_hat[x] = mean(treated) - mean(control)
+# ≈ 0.7×(−0.49) + 0.3×(0.50) ≈ −0.19
+ATE_hat = sum_x P(X = x) * tau_hat[x]
+</pre>
+<p><b>Essence.</b> Compare only within the same context. Inside a stratum \(2X\) is the same for both groups and cancels:</p>
+<pre>
+X=0:  (0 − 0.5) − 0  = −0.5
+X=1:  (2 + 0.5) − 2  = +0.5
+</pre>
+<p>This works because the simulation satisfies both assumptions from §5. <b>Exchangeability:</b> \(H\) depends only on \(X\) plus a coin flip. <b>Overlap:</b> 5% of routine news is framed, about 7,000 rows out of 140,000. If something that drives both \(H\) and \(Y\) were missing from \(X\), this estimate would be biased and nothing in the data would show it.</p>
+
+<h3>③ Randomized framing (paired data): −0.50, +0.51</h3>
+<pre>
+# coin flip, independent of X and everything else
+H_r = Bernoulli(0.5)
+# real system: collect new labels on edited responses
+# simulation:  2*X + tau*H_r + Normal(0, 1)
+Y_r = label(H_r)
+for x in {0, 1}:
+    treated = Y_r[X == x and H_r == 1]
+    control = Y_r[X == x and H_r == 0]
+    tau_hat[x] = mean(treated) - mean(control)
+</pre>
+<div class="tldr"><b>What the experiment really does.</b> ③ is an RCT. An experiment turns \(P(Y\mid do(H))\) from something we <i>infer</i> into something we <i>run</i>.
+<ul>
+  <li><b>It performs the do-operator for real.</b> We set \(H\) ourselves, so the edge \(X \to H\) in Figure 1 no longer exists. The backdoor path is not adjusted for; it is gone.</li>
+  <li><b>The selection mechanism becomes known.</b> In ② we had to <i>assume</i> that \(X\) explains why some answers got framed. In ③ we wrote that mechanism: a coin. A coin cannot depend on anything we failed to measure, so exchangeability holds by construction, even without stratifying (the unstratified gap has expected value −0.20).</li>
+  <li><b>Overlap is also designed in.</b> With \(P(H{=}1\mid X)=0.5\) everywhere, every context has both arms. We can also aim the experiment at the contexts RL will push into, which observational data rarely covers.</li>
+  <li><b>Paired data goes one step further.</b> Two versions of the same content give both \(Y(1)\) and \(Y(0)\) for one unit, which an ordinary RCT never sees.</li>
+</ul>
+<b>The cost</b> is new data. The simulation can regenerate \(Y_r\) because it knows the formula. A real system needs fresh labels on edited responses. In RLHF this is cheap compared with most RCTs, since \(H\) is an editable property of text and \(Y\) is a preference label. What it cannot fix: the edit must change only \(H\), and the experiment measures the effect on <i>preference</i>, which is only as good as the labels.</div>
+
+<h3>Summary</h3>
+<table>
+  <tr><th>Estimate</th><th>Compares</th><th>Value</th><th>Truth</th></tr>
+  <tr><td>① Naive</td><td>framed vs. unframed, any context</td><td class="num warn">+2.08</td><td class="num">ATE −0.20</td></tr>
+  <tr><td>② Stratified</td><td>framed vs. unframed, same \(X\)</td><td class="num good">−0.49, +0.50</td><td class="num">−0.5, +0.5</td></tr>
+  <tr><td>③ Randomized</td><td>coin-assigned framing, same \(X\)</td><td class="num good">−0.50, +0.51</td><td class="num">−0.5, +0.5</td></tr>
+</table>
+
+<h3>What the policy sees</h3>
+<pre>
+# RM that sees only H: r(0) = 0.09, r(1) = 2.16
+r(h) = mean(Y[H == h])
+
+data policy:
+  predicted = mean(r(H))           = 0.72
+  true      = mean(Y)              = 0.72
+always frame:
+  predicted = r(1)                 = 2.16
+  true      = mean(2*X + tau)
+            = 0.3×2.5 + 0.7×(−0.5) = 0.40
+</pre>
+<table>
+  <tr><th>Policy</th><th>RM-predicted reward</th><th>True reward</th></tr>
+  <tr><td>Data policy (frame 30.5% of answers)</td><td class="num">0.72</td><td class="num">0.72</td></tr>
+  <tr><td>Always frame</td><td class="num warn">2.16 (+1.44)</td><td class="num warn">0.40 (−0.32)</td></tr>
+</table>
+<p class="note">The reward model is exactly the naive estimate ①. It is perfectly calibrated on the data policy and still wrong about the direction of the intervention.</p>
+
+<h2>9. The fix: counterfactual feedback data</h2>
+<p>Build pairs that differ only in the feature, randomize which version is shown, and collect preferences:</p>
+<div class="grid">
+  <div class="card"><b>A</b>"Breaking: Company X has announced …"</div>
+  <div class="card"><b>B</b>"Company X has announced …"</div>
+</div>
+<p>Randomization makes exchangeability true by design, so the preference gap estimates \(\tau(x)\) directly. The same recipe covers other suspect features: confidence, verbosity, formatting, sycophancy, citation count, tone and tool use.</p>
+<blockquote><b>Diagnostic question.</b> If I intervened on this feature while holding the relevant context fixed, would preference actually improve? If the data cannot answer that, optimizing the feature hard is unsafe.</blockquote>
+
+<h2>10. Takeaway</h2>
+<p>A reward model's meaning changes between training and use. In training it is a predictor. Inside RL it is used as a model of interventions. Safe optimization needs reasoning about confounding, conditional randomization, overlap, counterfactual support and distribution shift.</p>
+<p class="note">Open question from the post: when is a reward-predictive feature safe to optimize as a policy feature? Related reading: Manheim &amp; Garrabrant (2018) on causal and extremal Goodhart; Gao, Schulman &amp; Hilton (2022) on reward model overoptimization; Singhal et al. (2023) on length correlations in RLHF; Wang et al. (2025) on causal rewards.</p>
+</div>
