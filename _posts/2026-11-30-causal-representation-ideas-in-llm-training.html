@@ -1,0 +1,151 @@
+---
+title: 'Causal Representation Learning, Hiding in LLM Training'
+date: 2026-11-30
+permalink: /posts/2026/11/causal-representation-ideas-in-llm-training/
+tags:
+  - RLHF
+  - causal inference
+  - reward modeling
+  - self-improvement
+excerpt: "Balance, propensity, reweighting and invariance already live inside LLM training under other names. Where they help, where they fall short, and what changes for agentic environments and self-improvement loops."
+---
+
+<style>
+.xp{--fg:#1d1d1f;--muted:#6b6b70;--line:#e3e3e8;--accent:#2f5fd0;--warn:#b5502a;--good:#2e8b57;--bg:#fff;--card:#f6f7f9}
+.xp *{box-sizing:border-box}
+.xp{line-height:1.55;color:var(--fg)}
+.xp h2{font-size:1.15rem;margin:34px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.xp .meta{color:var(--muted);font-size:.9rem;margin-bottom:20px}
+.xp a{color:var(--accent)}
+.xp .tldr{background:var(--card);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px}
+.xp .math{background:var(--card);border-radius:6px;padding:4px 12px;margin:10px 0;font-size:15px;overflow-x:auto}
+.xp table{border-collapse:collapse;width:100%;font-size:.93rem}
+.xp th,.xp td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.xp th{color:var(--muted);font-weight:600}
+.xp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.xp ul,.xp ol{padding-left:22px}
+.xp li{margin:4px 0}
+.xp .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:640px){.xp .grid{grid-template-columns:minmax(0,1fr)}
+.xp .math{font-size:13.5px}
+}.xp .card{background:var(--card);border-radius:8px;padding:12px 14px;min-width:0}
+.xp .card > b{display:block;margin-bottom:4px}
+.xp .note{color:var(--muted);font-size:.85rem}
+.xp .fig{margin:14px 0 4px}
+.xp .fig > svg{width:100%;height:auto;display:block}
+.xp .fig text{fill:var(--fg);font-size:13px}
+.xp .fig .mut{fill:var(--muted)}
+.xp .cap{color:var(--muted);font-size:.85rem;margin:2px 0 14px}
+.xp .warn{color:var(--warn)}
+.xp .good{color:var(--good)}
+.xp h3{font-size:1rem;margin:22px 0 6px}
+.xp pre{background:var(--card);border-radius:6px;padding:10px 12px;margin:8px 0;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.xp blockquote{margin:12px 0;padding:10px 16px;border-left:4px solid var(--warn);background:var(--card);border-radius:6px}
+.xp .hook{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.xp .kicker{font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);margin:0 0 6px}
+.xp .hook h2{border:0;margin:0 0 8px;padding:0;font-size:1.2rem}
+.xp .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+@media (max-width:640px){.xp .stats{grid-template-columns:minmax(0,1fr)}
+}.xp .stat{background:var(--card);border-radius:8px;padding:10px 12px;min-width:0}
+.xp .stat .big{font-size:1.2rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.xp .stat .lbl{font-size:.85rem;color:var(--muted)}
+</style>
+<div class="xp">
+<p class="meta">A follow-up to <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a> · Wei Shi · Nov 2026</p>
+
+<div class="tldr"><b>TL;DR.</b> Causal inference has a toolkit for learning treatment effects when you cannot randomize: balanced representations, propensity heads, reweighting, invariance. LLM training has quietly rebuilt most of it, under other names, to fight length and style bias in reward models. These methods work on features someone has already named, and they usually assume the feature’s true effect is zero. They matter most for real-world feedback, where you cannot run the experiment. In agentic environments and self-improvement loops you own the environment, so the better move is usually to intervene directly.</div>
+
+<h2>1. Where the last post left off</h2>
+<p>The last post argued that a reward model is trained as a predictor, \(P(Y \mid H)\), but used inside RL as a model of interventions, \(P(Y \mid do(H))\). The fix it proposed was randomized pairs that differ only in the feature \(H\). That fix assumes you can run the experiment. Often you cannot, or not at the scale of the data you already have. Causal inference has a large toolkit for that case. This post asks how much of it already exists inside LLM training, and what it is good for.</p>
+
+<h2>2. A short primer on deep causal representations</h2>
+<p>Setup: covariates \(x\), a binary treatment \(H\), an outcome \(Y\). The goal is \(\tau(x) = \mathbb E[Y(1) - Y(0) \mid x]\).</p>
+<ul>
+  <li><b>TARNet.</b> A shared representation \(\Phi(x)\) feeds two heads, \(h_1\) trained on treated units and \(h_0\) on untreated ones. \(\hat\tau(x) = h_1(\Phi(x)) - h_0(\Phi(x))\). Each head must be evaluated on the arm it never saw, so wherever the arms do not overlap it is extrapolating.</li>
+  <li><b>CFRNet</b> (Shalit, Johansson &amp; Sontag, 2017) adds an integral probability metric (IPM) penalty that pulls the two arms together in \(\Phi\)-space. In effect, \(\Phi\) should not be able to predict \(H\).</li>
+  <li><b>Dragonnet</b> (Shi, Blei &amp; Veitch, 2019) adds a propensity head on \(\Phi\), using the sufficiency of the propensity score. In effect, \(\Phi\) must be able to predict \(H\).</li>
+  <li><b>Weighted representations</b> (Johansson, Kallus, Shalit &amp; Sontag, 2018) learn a weighting function \(w(\Phi)\) jointly with \(\Phi\), so the arms are matched by weights instead of by erasing information. Overlap weights (Li, Morgan &amp; Zaslavsky, 2018) are the classical version: they emphasize units that both arms share, at the cost of targeting the overlap population instead of everyone.</li>
+</ul>
+<p>The tension between CFRNet and Dragonnet comes down to one distinction. A <b>confounder</b> affects both \(H\) and \(Y\) and must be kept. An <b>instrument</b> affects only \(H\) and is better dropped. Both predict \(H\), so a balance penalty cannot tell them apart. In a small simulation with one of each (\(n = 2000\), 300 runs, true ATE \(-0.2\)), the choice of representation decided everything:</p>
+<table>
+  <tr><th>Representation</th><th>Drops</th><th class="num">Bias</th><th class="num">RMSE</th></tr>
+  <tr><td>\((x_c, x_i)\)</td><td>nothing</td><td class="num">+0.004</td><td class="num">0.074</td></tr>
+  <tr><td>\(x_c\)</td><td>the instrument</td><td class="num good">−0.001</td><td class="num good">0.026</td></tr>
+  <tr><td>\(x_i\)</td><td>the confounder</td><td class="num warn">+0.825</td><td class="num warn">0.828</td></tr>
+  <tr><td>none (naive)</td><td>both</td><td class="num warn">+0.386</td><td class="num warn">0.388</td></tr>
+</table>
+<p class="note">Dropping the instrument cut error 2.8×. Dropping the confounder was worse than doing nothing: adjusting for an instrument alone amplifies confounding bias (Pearl, 2010). T-learner with cubic polynomial heads standing in for TARNet’s heads.</p>
+
+<h2>3. The same ideas, inside LLM training</h2>
+<table>
+  <tr><th>Causal idea</th><th>LLM counterpart</th><th>What it assumes</th></tr>
+  <tr><td>Balance: Φ should not predict the feature</td><td>ODIN, causal reward models, concept erasure (LEACE)</td><td>The feature has no true effect on quality</td></tr>
+  <tr><td>Counterfactual data</td><td>Counterfactually augmented data, RRM</td><td>You can edit the feature without touching anything else</td></tr>
+  <tr><td>Regression adjustment</td><td>Length-controlled AlpacaEval, Chatbot Arena style control</td><td>The model of style is right, and style is not itself part of quality</td></tr>
+  <tr><td>Overlap and support</td><td>KL penalty to a reference policy, reward model ensembles</td><td>Disagreement or distance tracks where the reward model is guessing</td></tr>
+  <tr><td>Intervention on the mechanism</td><td>Causal abstraction, activation patching</td><td>The intervention acts on the variable you think it does</td></tr>
+</table>
+
+<h3>Balance</h3>
+<ul>
+  <li><b>ODIN</b> (Chen et al., 2024) trains a reward model with two heads on shared features. One head is pushed to correlate with response length, and the other is penalized for any Pearson correlation with length within the minibatch. An orthogonality penalty keeps their projection weights apart. Only the length-free head is used during RL.</li>
+  <li><b>Causal reward models</b> (Wang et al., 2025) enforce counterfactual invariance by splitting a spurious variable such as length into bins and penalizing the MMD of reward outputs across every pair of bins. A conditional variant applies the penalty separately to chosen and rejected responses. This is CFRNet’s IPM term, applied to a reward model.</li>
+  <li>The recipe follows <b>Veitch et al. (2021)</b>, who show the right penalty depends on causal direction: a marginal MMD penalty when the features cause the label, and a penalty conditioned on the label when the label causes the features.</li>
+  <li><b>LEACE</b> (Belrose et al., 2023) removes a concept from a representation in closed form so that no linear classifier can recover it, with minimal change to everything else. It is the purest form of “Φ must not predict \(H\).”</li>
+</ul>
+
+<h3>Counterfactual data</h3>
+<ul>
+  <li><b>Counterfactually augmented data</b> (Kaushik, Hovy &amp; Lipton, 2020): humans minimally revise each document so that it matches a different label, and models train on the pairs.</li>
+  <li><b>RRM</b> (Liu et al., 2025) frames reward model artifacts causally and uses data augmentation to train preferences that do not depend on prompt-independent artifacts such as length and format.</li>
+</ul>
+<p>Both are the randomized-pairs fix from the last post, used for training instead of for measurement.</p>
+
+<h3>Regression adjustment</h3>
+<ul>
+  <li><b>Length-controlled AlpacaEval</b> (Dubois et al., 2024) fits a generalized linear model of judge preferences that includes the length difference, then predicts each preference with that difference set to zero.</li>
+  <li><b>Chatbot Arena style control</b> (LMSYS, Aug 2024) adds normalized differences in token length and markdown header, bold and list counts as covariates in the Bradley–Terry regression. Rankings moved once style was held fixed.</li>
+</ul>
+<p>These are textbook outcome-regression adjustments, and they are probably the cleanest causal methods in common LLM use.</p>
+
+<h3>Overlap and support</h3>
+<ul>
+  <li>The <b>KL penalty</b> to a reference policy keeps the policy near the data the reward model was trained on. Read causally, it is a support constraint: do not go where there is no overlap.</li>
+  <li><b>Reward model ensembles</b> (Coste et al., 2024) optimize a worst-case or uncertainty-weighted ensemble reward. Ensemble disagreement is high exactly where the members extrapolate, which is the region RL is drawn to.</li>
+</ul>
+
+<h3>Intervention on representations</h3>
+<p><b>Causal abstraction</b> (Geiger et al., 2021) aligns neural representations with variables in a causal model and checks the alignment with interchange interventions. Activation patching and steering vectors are related moves. These are real do-operations, aimed at the model’s internals rather than at a treatment effect.</p>
+
+<h2>4. Where these methods fall short</h2>
+<ul>
+  <li><b>They need a named feature.</b> Every method above starts from a feature someone already suspected: length, markdown, a demographic attribute. A shortcut nobody has named is untouched.</li>
+  <li><b>They often assume a zero effect.</b> Decorrelating a reward head from length assumes length should never matter. The last post’s toy world had length helping thorough answers and hurting thin ones. Forcing the effect to zero is a guess about \(\tau(x)\), not a measurement of it.</li>
+  <li><b>They do not ask whether the feature is a confounder or an instrument.</b> Length is partly a symptom of thoroughness. Erasing everything that predicts length can erase some of the quality signal along with it, which is the CFRNet failure from §2.</li>
+</ul>
+
+<h2>5. Where these tools belong</h2>
+<p>How useful the observational toolkit is depends on how cheaply you can intervene instead. With real users, randomizing is slow and touches the product, so balance, weighting and adjustment earn their keep, especially once the serving system logs its own sampling propensities. In agent environments you build, and in self-improvement loops that run experiments on themselves, intervening is usually cheaper and more reliable than adjusting. The <a href="/posts/2026/11/causal-thinking-for-self-improving-agents/">next post</a> works through all three settings, including environment design and a research agenda for self-improving agents.</p>
+
+<h2>6. Takeaway</h2>
+<p>LLM training already contains working versions of balance, counterfactual data, regression adjustment and support constraints. They are most valuable where randomization is expensive, which means real user feedback. They are weakest where it matters most for scaling RL: shortcuts nobody has named yet, and features whose effect is real but varies by context. In environments you own, including the self-improvement loop itself, the cheaper and more reliable move is the one from the last post: change one thing at random and measure.</p>
+
+<h2>References</h2>
+<ul class="note">
+  <li>Belrose, Schneider-Joseph, Ravfogel, Cotterell, Raff &amp; Biderman (2023). LEACE: Perfect linear concept erasure in closed form. arXiv:2306.03819.</li>
+  <li>Chen et al. (2024). ODIN: Disentangled reward mitigates hacking in RLHF. arXiv:2402.07319.</li>
+  <li>Coste, Anwar, Kirk &amp; Krueger (2024). Reward model ensembles help mitigate overoptimization. ICLR.</li>
+  <li>Dubois, Galambosi, Liang &amp; Hashimoto (2024). Length-controlled AlpacaEval: A simple way to debias automatic evaluators. COLM.</li>
+  <li>Geiger, Lu, Icard &amp; Potts (2021). Causal abstractions of neural networks. NeurIPS.</li>
+  <li>Johansson, Kallus, Shalit &amp; Sontag (2018). Learning weighted representations for generalization across designs. arXiv:1802.08598.</li>
+  <li>Kaushik, Hovy &amp; Lipton (2020). Learning the difference that makes a difference with counterfactually-augmented data. ICLR.</li>
+  <li>Li, Morgan &amp; Zaslavsky (2018). Balancing covariates via propensity score weighting. JASA.</li>
+  <li>Liu et al. (2025). RRM: Robust reward model training mitigates reward hacking. ICLR.</li>
+  <li>LMSYS (2024). Does style matter? Disentangling style and substance in Chatbot Arena. Blog post, Aug 29.</li>
+  <li>Pearl (2010). On a class of bias-amplifying variables that endanger effect estimates. UAI.</li>
+  <li>Shalit, Johansson &amp; Sontag (2017). Estimating individual treatment effect: Generalization bounds and algorithms. ICML.</li>
+  <li>Shi, Blei &amp; Veitch (2019). Adapting neural networks for the estimation of treatment effects. NeurIPS.</li>
+  <li>Veitch, D’Amour, Yadlowsky &amp; Eisenstein (2021). Counterfactual invariance to spurious correlations: Why and how to pass stress tests. NeurIPS.</li>
+  <li>Wang et al. (2025). Beyond reward hacking: Causal rewards for large language model alignment. arXiv:2501.09620.</li>
+</ul>
+</div>

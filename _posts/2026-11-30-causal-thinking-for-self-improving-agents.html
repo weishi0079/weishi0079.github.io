@@ -1,0 +1,207 @@
+---
+title: 'Causal Thinking for Self-Improving Agents'
+date: 2026-11-30
+permalink: /posts/2026/11/causal-thinking-for-self-improving-agents/
+tags:
+  - causal inference
+  - reinforcement learning
+  - agents
+  - self-improvement
+excerpt: "Real-world feedback, environment design and self-improvement loops all ask whether a change caused an improvement. How to answer depends on how cheaply you can intervene, and self-improving models need a scientist's causal skills."
+---
+
+<style>
+.xp{--fg:#1d1d1f;--muted:#6b6b70;--line:#e3e3e8;--accent:#2f5fd0;--warn:#b5502a;--good:#2e8b57;--bg:#fff;--card:#f6f7f9}
+.xp *{box-sizing:border-box}
+.xp{line-height:1.55;color:var(--fg)}
+.xp h2{font-size:1.15rem;margin:34px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.xp .meta{color:var(--muted);font-size:.9rem;margin-bottom:20px}
+.xp a{color:var(--accent)}
+.xp .tldr{background:var(--card);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px}
+.xp .math{background:var(--card);border-radius:6px;padding:4px 12px;margin:10px 0;font-size:15px;overflow-x:auto}
+.xp table{border-collapse:collapse;width:100%;font-size:.93rem}
+.xp th,.xp td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.xp th{color:var(--muted);font-weight:600}
+.xp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.xp ul,.xp ol{padding-left:22px}
+.xp li{margin:4px 0}
+.xp .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:640px){.xp .grid{grid-template-columns:minmax(0,1fr)}
+.xp .math{font-size:13.5px}
+}.xp .card{background:var(--card);border-radius:8px;padding:12px 14px;min-width:0}
+.xp .card > b{display:block;margin-bottom:4px}
+.xp .note{color:var(--muted);font-size:.85rem}
+.xp .fig{margin:14px 0 4px}
+.xp .fig > svg{width:100%;height:auto;display:block}
+.xp .fig text{fill:var(--fg);font-size:13px}
+.xp .fig .mut{fill:var(--muted)}
+.xp .cap{color:var(--muted);font-size:.85rem;margin:2px 0 14px}
+.xp .warn{color:var(--warn)}
+.xp .good{color:var(--good)}
+.xp h3{font-size:1rem;margin:22px 0 6px}
+.xp pre{background:var(--card);border-radius:6px;padding:10px 12px;margin:8px 0;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.xp blockquote{margin:12px 0;padding:10px 16px;border-left:4px solid var(--warn);background:var(--card);border-radius:6px}
+.xp .hook{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.xp .kicker{font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);margin:0 0 6px}
+.xp .hook h2{border:0;margin:0 0 8px;padding:0;font-size:1.2rem}
+.xp .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+@media (max-width:640px){.xp .stats{grid-template-columns:minmax(0,1fr)}
+}.xp .stat{background:var(--card);border-radius:8px;padding:10px 12px;min-width:0}
+.xp .stat .big{font-size:1.2rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.xp .stat .lbl{font-size:.85rem;color:var(--muted)}
+</style>
+<div class="xp">
+<p class="meta">Fourth in a series, after <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a>, <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">On Long-Horizon Problems, a Small Intervention Budget Can Replace a Much More Complex Model</a> and <a href="/posts/2026/11/causal-representation-ideas-in-llm-training/">Causal Representation Learning, Hiding in LLM Training</a> · Wei Shi · Nov 2026</p>
+
+<div class="tldr"><b>TL;DR.</b> Real-world feedback, agent environments and self-improvement loops all keep asking one question: did this change cause the improvement? What you can do about it depends on how cheaply you can intervene. With real users you mostly can’t, so log the model’s own sampling propensities and adjust. In environments you build, design the causal graph so that reward can only flow through the capability you want. In self-improvement loops, attribution is becoming the bottleneck, so the model itself needs two skills: reading its own experiment history causally, and designing the cheapest intervention that settles what the history can’t.</div>
+
+<h2>1. One question, three places</h2>
+<p>The first post in this series showed a reward model that predicts preference well and still points RL the wrong way, because it answers \(P(Y \mid H)\) when RL asks \(P(Y \mid do(H))\). The second showed that LLM training already uses many tools for this gap. This post asks where those tools belong, and argues that the deciding factor is how cheaply you can run the experiment instead.</p>
+<table>
+  <tr><th></th><th>Real-world feedback</th><th>Environment design</th><th>Self-improvement loops</th></tr>
+  <tr><td>Who controls assignment?</td><td>The model samples, the user decides what to ask and whether to rate</td><td>You, completely</td><td>The loop itself, adaptively</td></tr>
+  <tr><td>Cost of an intervention</td><td>High: slow, and it touches real users</td><td>Low: rerun an episode</td><td>Medium to very high: an eval run, or a training run</td></tr>
+  <tr><td>Main tool</td><td>Logged propensities plus adjustment</td><td>Design the graph, randomize inside the environment</td><td>Causal reading of history plus cost-aware ablations</td></tr>
+</table>
+
+<h2>2. Real-world feedback: adjust, and log what makes adjustment possible</h2>
+<p>Thumbs up, edits, retries, retention and follow-up questions are the richest signal a deployed model gets. They are also confounded in every classic way.</p>
+<ul>
+  <li><b>Task difficulty.</b> Hard requests get longer answers and lower ratings, so length looks harmful even when it helps.</li>
+  <li><b>Who the user is.</b> Experts ask different questions and rate more harshly. Any feature that experts trigger looks worse than it is.</li>
+  <li><b>Who rates at all.</b> Most users never rate. The ones who do are more often delighted or annoyed, so the outcome itself is selected.</li>
+  <li><b>Time.</b> Model updates, interface changes and seasonal topics move ratings and features together.</li>
+</ul>
+<p>Randomizing response features on real users is slow and can hurt the product, so this is where the observational toolkit earns its keep: balancing, weighting, doubly robust estimation (Dudík, Langford &amp; Li, 2011) and regression adjustment.</p>
+<h3>The advantage LLMs have</h3>
+<p>In classic observational data, nobody knows why a unit got treated. Here the treatment is assigned by the model’s own sampling. If the serving system logs the probability \(\mu(a \mid x)\) it gave each response, the assignment mechanism is known given the prompt, and off-policy evaluation becomes possible with known propensities (Li, Chu, Langford &amp; Wang, 2011):</p>
+<div class="math">$$\hat V(\pi) = \frac1n \sum_{i=1}^n \frac{\pi(a_i \mid x_i)}{\mu(a_i \mid x_i)}\, r_i, \qquad \mathrm{ESS} = \frac{\big(\sum_i w_i\big)^2}{\sum_i w_i^2},\quad w_i = \frac{\pi(a_i \mid x_i)}{\mu(a_i \mid x_i)}.$$</div>
+<p>The effective sample size (ESS) is the overlap diagnostic. When it collapses, the new policy is asking about responses the old one almost never produced, and no estimator can answer from this log.</p>
+<p>What stays confounded is what is not logged: the user’s hidden state, and the choice to leave feedback. Two habits help.</p>
+<ul>
+  <li><b>Keep a small randomized slice.</b> Randomize one suspect feature on a small share of traffic. It is too small to train on, but it gives an unbiased anchor to check the observational estimates against.</li>
+  <li><b>Model who rates.</b> Treat “left a rating” as its own outcome with its own propensity, or rely on signals every user produces, such as retries and edits.</li>
+</ul>
+<h3>Long horizons make the randomized slice worth more</h3>
+<p>The most valuable feedback is often the slowest: whether a user comes back next week, whether a fix holds in production, whether an agent’s early choice pays off fifty steps later. The <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">intervention-budget post</a> works through this shape. A small decision has a small effect on an outcome that arrives late and is dominated by everything else that happens in between, so the variance of the outcome grows with the horizon while the effect stays small. Two conclusions from that post carry over directly. First, learn the effect \(\tau(x)\), not the outcome: a value model can predict long-horizon success well and still get the decision wrong. Second, a small randomized budget analyzed with doubly robust learning beats a much larger model trained on confounded logs, because what the large model lacks is information, not capacity. For long-horizon real-world feedback, the randomized slice above is not a nice-to-have. It is the cheapest way to get the information.</p>
+
+<h2>3. Environment design is causal design</h2>
+<p>When you build an RL environment, you are not analyzing a data-generating process. You are writing it. The goal fits in one sentence: <b>the only causal path from the agent’s actions to the reward should pass through the capability you want to train.</b> Call that capability \(X\), for example “the code is actually correct.”</p>
+<style>.xp .fig.big text{font-size:15px}</style>
+<div class="fig big">
+<svg viewBox="0 0 720 270" role="img" aria-label="Causal graph of a coding environment: agent actions reach reward through the patch and correctness; shortcut edges through tests, git history, network and the evaluator are cut">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2f5fd0"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b5502a"/></marker></defs>
+  <rect x="10" y="100" width="120" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
+  <text x="70" y="130" text-anchor="middle">agent actions</text>
+  <rect x="170" y="100" width="110" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
+  <text x="225" y="122" text-anchor="middle">patch</text><text x="225" y="140" text-anchor="middle" class="mut">(diff only)</text>
+  <rect x="320" y="100" width="120" height="50" rx="8" fill="#f6f7f9" stroke="#2f5fd0" stroke-width="2"/>
+  <text x="380" y="122" text-anchor="middle">correct code</text><text x="380" y="140" text-anchor="middle" class="mut">X</text>
+  <rect x="480" y="100" width="100" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
+  <text x="530" y="122" text-anchor="middle">tests pass</text><text x="530" y="140" text-anchor="middle" class="mut">fresh env</text>
+  <rect x="620" y="100" width="90" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
+  <text x="665" y="130" text-anchor="middle">reward</text>
+  <line x1="130" y1="125" x2="168" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
+  <line x1="280" y1="125" x2="318" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
+  <line x1="440" y1="125" x2="478" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
+  <line x1="580" y1="125" x2="618" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
+  <path d="M70 100 C 70 62, 530 62, 530 98" fill="none" stroke="#b5502a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ag)"/>
+  <text x="300" y="20" text-anchor="middle" class="mut">edit tests or harness · read the evaluator</text>
+  <text x="300" y="42" text-anchor="middle" fill="#b5502a">✕ cut: tests read-only, run outside the sandbox</text>
+  <path d="M70 150 C 70 205, 380 205, 380 152" fill="none" stroke="#b5502a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ag)"/>
+  <text x="225" y="236" text-anchor="middle" class="mut">copy a fix from git history or the web</text>
+  <text x="225" y="258" text-anchor="middle" fill="#b5502a">✕ cut: scrub history, no network</text>
+</svg>
+</div>
+<p class="cap">Blue is the path you want. Dashed edges are shortcuts. The second one still produces correct code, but not through the capability, so it is process-invalid.</p>
+
+<h3>Seven design habits</h3>
+<ol>
+  <li><b>Use the graph as a threat model.</b> List every path from actions to reward and cut the ones that bypass \(X\). This is more systematic than patching hacks after the agent finds them.</li>
+  <li><b>Force reward through one inspectable mediator.</b> At the end of the episode, export only the diff, apply it in a fresh container and run the tests there. Nothing else the agent did inside its sandbox can reach the reward.</li>
+  <li><b>Randomize inside the environment.</b> Randomize which tests are visible, variable names, file paths, problem wording and tool versions. A feature that predicts reward across all variants is far more likely to be causal than one that predicts it in a single fixed environment. This is domain randomization (Tobin et al., 2017) read as invariance (Peters, Bühlmann &amp; Meinshausen, 2016).</li>
+  <li><b>Balance the task distribution.</b> If “change the most obvious line” or “touch many files” correlates with success in the training tasks, the agent will learn it. Add tasks that break those correlations: the obvious fix is wrong, the visible tests are not enough, no change is needed, or the task cannot be solved and the right move is to say so.</li>
+  <li><b>Add negative controls.</b> The last two kinds of task have known answers, so they measure the reward’s false positive rate directly.</li>
+  <li><b>Reward mediators only if the agent cannot set them directly.</b> “Number of tests passing” helps with sparse reward. It turns into a new predictive feature the moment the agent can move it without moving \(X\).</li>
+  <li><b>Log the randomization.</b> Record which variant, which visible tests and which seed each episode got. Without that log, later analysis of “why did this episode succeed” is back to confounded observational data.</li>
+</ol>
+
+<h3>A worked example: visible-test overfitting</h3>
+<p>Let \(H\) be “the agent can see this test” and \(Y\) be “the test passes.” The naive gap between visible and hidden pass rates mixes overfitting with how the benchmark authors chose the visible tests, which often reproduce the issue directly. Randomize visibility per episode instead:</p>
+<pre>visible  = random.sample(tests, k)          # coin flip per episode
+patch    = agent.solve(task, visible)
+gap      = pass(patch, visible) - pass(patch, held_out)</pre>
+<p>Because visibility is assigned at random, a correct patch has an expected gap of zero. Any positive gap is the causal effect of having seen the test, which is overfitting, and it can be tracked per checkpoint. Keep some tests for measurement only, so the measurement is not itself optimized.</p>
+<p class="note">Limit: the graph only contains the paths you thought of. Unknown shortcuts still need red-teaming, or a reviewer agent reading trajectories.</p>
+
+<h2>4. Self-improvement loops: attribution is the bottleneck</h2>
+<p>A self-improvement loop repeats four steps.</p>
+<div class="grid">
+  <div class="card"><b>1. Propose a change</b>Models are already good at this.</div>
+  <div class="card"><b>2. Evaluate it</b>Often on a few hundred tasks and one seed.</div>
+  <div class="card"><b>3. Attribute the result</b>Was the gain caused by the change, or by noise, leakage or something else that moved?</div>
+  <div class="card"><b>4. Accept or reject</b>Accepted changes become the base for every later round.</div>
+</div>
+<p>Steps 3 and 4 are where loops go wrong, and errors compound: a false improvement becomes the starting point for the next round and steers the search. The loop’s own history is observational data generated by an adaptive policy, so it carries predictable confounders.</p>
+<ul>
+  <li><b>Bundled changes.</b> Several edits ship together, and the credit goes to whichever one the story favors.</li>
+  <li><b>Seeds and small evals.</b> On 200 binary tasks, the standard error of a pass rate near 50% is about 3.5 points. Many reported gains are smaller than that.</li>
+  <li><b>Selection.</b> Changes are accepted because they scored well, so the accepted set overstates its own gains. This is the winner’s curse.</li>
+  <li><b>Leakage and drift.</b> The evaluation set leaks into the data, or infrastructure changes between runs.</li>
+  <li><b>No overlap far from home.</b> The loop explores near its current configuration, so any judgment about distant changes is extrapolation.</li>
+  <li><b>Verifier drift.</b> A monitor built from earlier policies is used outside its support, and “looks clean to the monitor” becomes a new feature the policy can learn to produce.</li>
+</ul>
+<p>Some of these questions cannot be answered from the history at all, however carefully it is analyzed. That is an identifiability problem, and it sets up the research agenda.</p>
+
+<h2>5. A research agenda: give the model a scientist’s causal skills</h2>
+<p>A strong human researcher does two things well that current agents do poorly. They read past results skeptically, and they design the cheapest experiment that settles a question. I think a model needs four capabilities to do the same.</p>
+<table>
+  <tr><th>Capability</th><th>What it means</th><th>Typical failure today</th></tr>
+  <tr><td>1. Causal reading of history</td><td>Spot bundled changes, seed noise, leakage and drift in an experiment log</td><td>Crediting the most plausible-sounding change</td></tr>
+  <tr><td>2. Knowing what is identifiable</td><td>Say “the log cannot answer this; we need an ablation”</td><td>Writing a confident story after the fact</td></tr>
+  <tr><td>3. Cost-aware intervention design</td><td>Choose the cheapest experiment that separates the live explanations</td><td>One change at a time, one seed, a fixed eval size</td></tr>
+  <tr><td>4. Calibrated acceptance</td><td>Control the false discovery rate across many attempted changes, then re-check winners on held-out data</td><td>Accepting anything above the last best score</td></tr>
+</table>
+<h3>What capability 3 looks like in practice</h3>
+<ul>
+  <li><b>Factorial designs.</b> Test several changes and their interactions in one design instead of one at a time (Box, Hunter &amp; Hunter, 2005).</li>
+  <li><b>Paired seeds.</b> Run both arms with the same seeds and task order, so noise cancels in the difference.</li>
+  <li><b>Power before running.</b> Choose the eval size from the effect you need to detect, not from habit.</li>
+  <li><b>Sequential stopping.</b> Drop clear losers early and spend compute on close calls.</li>
+  <li><b>Distrust proxies.</b> “Works at small scale” is itself a predictive feature. Check that it transfers before relying on it.</li>
+  <li><b>Learn the effect, not the score.</b> When outcomes are noisy and late, model the difference a change makes, using doubly robust estimates on a small randomized budget, instead of predicting each configuration’s score and subtracting (see the <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">intervention-budget post</a>).</li>
+</ul>
+<p>Capability 4 maps onto known statistics: Benjamini–Hochberg (1995) for a batch of changes, and online FDR control (Javanmard &amp; Montanari, 2018) for a loop that tests changes one after another.</p>
+
+<h3>How to train and measure it</h3>
+<p>The obstacle is that grading attribution requires knowing the true answer. Simulated experiments solve that.</p>
+<ul>
+  <li><b>Ground-truth simulators.</b> Generate experiment logs where every change’s true effect is known, then mix in bundled changes, seed noise and leakage. Ask the model to attribute the effects, to say what is unidentifiable, or to propose the cheapest experiment that disambiguates. Score accuracy, calibration and cost.</li>
+  <li><b>Budgeted experimentation environments.</b> Each intervention costs compute. Reward is the true held-out gain of the final choice minus cost. Baselines are grid search, one-factor-at-a-time and bandits.</li>
+  <li><b>Transfer to real experiments.</b> Small training-recipe or harness experiments, re-measured independently with many seeds, give ground truth at moderate cost.</li>
+</ul>
+<p>In a live loop, two numbers capture whether this works:</p>
+<div class="math">$$\text{held-out gap} = \text{claimed gain} - \text{independently re-measured gain},\qquad \text{FDR} = \frac{\#\,\text{accepted changes that are not real}}{\#\,\text{accepted changes}}.$$</div>
+<p>The target claim is simple: at the same compute, the improvements the loop accepts are more real, not just more numerous.</p>
+<h3>Risks</h3>
+<ul>
+  <li><b>The skill can be hacked too.</b> A model rewarded for good attribution can learn to sound rigorous. Grade it only against ground truth or independent re-measurement, never against its own report.</li>
+  <li><b>Scale transfer.</b> For training-pipeline self-improvement, every intervention is a training run. That is where cost-aware design matters most, and also where small-scale evidence is least trustworthy.</li>
+  <li><b>Some questions stay open.</b> Capability 2 exists because some questions have no answer in the data. A good loop will sometimes conclude “unknown” and spend compute to find out.</li>
+</ul>
+
+<h2>6. Takeaway</h2>
+<p>Across all three settings the question is the same, and the first move is to ask how cheaply you can intervene. With real users, log propensities and adjust, and keep a small randomized slice as a check. In environments you build, design the causal graph so reward has one path. In self-improvement loops, the loop is running experiments on itself, so the model needs a scientist’s causal skills: read the history skeptically, know what it cannot tell you, and buy the missing answers with the cheapest experiment that works.</p>
+
+<h2>References</h2>
+<ul class="note">
+  <li>Benjamini &amp; Hochberg (1995). Controlling the false discovery rate: A practical and powerful approach to multiple testing. JRSS-B.</li>
+  <li>Box, Hunter &amp; Hunter (2005). Statistics for Experimenters, 2nd ed. Wiley.</li>
+  <li>Dudík, Langford &amp; Li (2011). Doubly robust policy evaluation and learning. ICML.</li>
+  <li>Javanmard &amp; Montanari (2018). Online rules for control of false discovery rate and false discovery exceedance. Annals of Statistics.</li>
+  <li>Li, Chu, Langford &amp; Wang (2011). Unbiased offline evaluation of contextual-bandit-based news article recommendation algorithms. WSDM.</li>
+  <li>Peters, Bühlmann &amp; Meinshausen (2016). Causal inference by using invariant prediction: Identification and confidence intervals. JRSS-B.</li>
+  <li>Tobin, Fong, Ray, Schneider, Zaremba &amp; Abbeel (2017). Domain randomization for transferring deep neural networks from simulation to the real world. IROS.</li>
+</ul>
+</div>
