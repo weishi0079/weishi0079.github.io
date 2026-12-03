@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learn the Effect, Not the Outcome · Slides · Wei Shi</title>
+<meta name="description" content="Slide version of the post: on long-horizon decisions, a small intervention budget can replace a much more complex model.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Literata:wght@400;600;700&family=Public+Sans:wght@400;600;700&display=swap">
+<style>
+/* Viewer: each 1920x1080 slide is scaled to fit the window; arrows, click, or swipe to move. */
+html, body { margin: 0; height: 100%; background: #0e1413; overflow: hidden }
+#stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center }
+#deck { position: relative; width: 1920px; height: 1080px; transform-origin: center center; flex: none }
+#deck > section { position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box; display: none; overflow: hidden }
+#deck > section.on { display: flex }
+table.grid { border-collapse: collapse }
+table.grid th, table.grid td { text-align: left; padding: 0.35em 0.6em; border-bottom: 2px solid #CFD8D5; vertical-align: top }
+table.grid th { font-size: 24px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted) }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 14px; font: 13px/1.4 'Public Sans', Arial, sans-serif; color: #A9C2BD; background: rgba(14,20,19,.82); opacity: .0; transition: opacity .2s }
+body:hover #bar, #bar:focus-within { opacity: 1 }
+#bar a { color: #7FD3C7 }
+#bar button { background: none; border: 1px solid #3a4a46; color: #E8F0ED; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit }
+#prog { position: fixed; left: 0; top: 0; height: 3px; background: #7FD3C7; transition: width .2s }
+</style>
+<style>
+:root {
+  --ink: #18211F;
+  --paper: #F5F4EF;
+  --paper2: #E7ECEA;
+  --card: #FBFAF6;
+  --acc: #0F6F66;
+  --warm: #A4461F;
+  --muted: #4A5754;
+  --on-dark: #E8F0ED;
+  --on-dark-muted: #A9C2BD;
+  --acc-light: #7FD3C7;
+  --hl: #D6E8E3;
+}
+body { font-family: 'Public Sans', Arial, sans-serif; color: var(--ink); }
+section { padding: 128px; background: var(--paper); display: flex; flex-direction: column; gap: 40px; }
+section.alt { background: var(--paper2); }
+section.dark { background: var(--ink); color: var(--on-dark); }
+section.accent { background: var(--acc); color: var(--paper); }
+h1, h2, h3 { font-family: 'Literata', Georgia, serif; font-weight: 600; margin: 0; }
+h1 { font-size: 104px; line-height: 1.08; }
+h2 { font-size: 64px; line-height: 1.14; }
+h3 { font-size: 40px; line-height: 1.25; }
+p { font-size: 32px; line-height: 1.4; margin: 0; }
+
+.eyebrow { font-size: 24px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--acc); }
+.dark .eyebrow { color: var(--acc-light); }
+.accent .eyebrow { color: var(--paper); }
+.lede { font-size: 40px; line-height: 1.35; color: var(--muted); }
+.dark .lede { color: var(--on-dark-muted); }
+.small { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.dark .small { color: var(--on-dark-muted); }
+.bottom-line { font-size: 32px; line-height: 1.4; font-weight: 600; }
+
+/* cover */
+section.cover { justify-content: flex-end; gap: 32px; }
+.cover h1 { width: 1500px; }
+.cover .lede { width: 1400px; }
+.cover-formula { position: absolute; left: 128px; top: 128px; width: 1664px; font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 40px; color: var(--acc-light); }
+
+/* statement */
+section.statement { justify-content: center; }
+.statement h2 { font-size: 64px; width: 1500px; }
+.statement .lede { color: #D7ECE8; width: 1400px; }
+
+/* cards */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.cards3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 48px; }
+.card { background: var(--card); border-radius: 16px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
+.alt .card { background: var(--paper); }
+.card-label { font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+.card-text { font-size: 30px; line-height: 1.4; }
+.card-note { font-size: 26px; line-height: 1.4; color: var(--muted); }
+
+/* numbers */
+.stat-mid { font-family: 'Literata', Georgia, serif; font-size: 64px; font-weight: 700; line-height: 1.1; }
+.stat-big { font-family: 'Literata', Georgia, serif; font-size: 104px; font-weight: 700; line-height: 1.05; }
+.stat-mid.acc, .stat-big.acc { color: var(--acc); }
+.stat-mid.warm, .stat-big.warm { color: var(--warm); }
+.stat-sub { font-size: 28px; line-height: 1.4; color: var(--muted); }
+
+/* formulas and code */
+.formula { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 36px; line-height: 1.5; color: var(--acc); background: var(--card); border-radius: 12px; padding: 24px 40px; }
+.alt .formula { background: var(--paper); }
+.code-block { display: flex; flex-direction: column; gap: 4px; }
+.code { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 28px; line-height: 1.5; color: var(--ink); }
+.codebox { background: var(--ink); border-radius: 16px; padding: 32px 40px; display: flex; flex-direction: column; gap: 0; }
+.codebox .cl { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 26px; line-height: 1.5; color: var(--on-dark); white-space: nowrap; }
+.codebox .cl-acc { color: var(--acc-light); }
+
+/* tables */
+table.grid { font-size: 28px; color: var(--ink); width: 1664px; }
+table.grid tr.hl { background: var(--hl); }
+
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<div id="stage"><div id="deck">
+<section id="cover" class="dark cover">
+<p class="cover-formula">Y = μ₀(X) + τ(X)·W + ε</p>
+<p class="eyebrow">Long-horizon decisions</p>
+<h1>Learn the effect, not the outcome</h1>
+<p class="lede">On long-horizon problems, a small intervention budget can replace a much more complex model</p>
+<p class="small">Wei Shi · September 2026 · second post in a series</p>
+</section>
+<section id="failure">
+<p class="eyebrow">A failure to start with</p>
+<h2>A value model that predicts well and decides badly</h2>
+<p>Trained on 200,000 logged agent trajectories to predict task success, it scores R² = 0.66 on held-out data. The agent asks it one question: should I verify before submitting?</p>
+<div class="cards3">
+<div class="card">
+<p class="stat-mid warm">100% vs 23%</p>
+<p class="stat-sub">Tasks where it says “skip verification”, vs tasks where skipping really helps</p>
+</div>
+<div class="card">
+<p class="stat-mid warm">0.72 → 0.73</p>
+<p class="stat-sub">Error in its estimate of the effect, with 20k logs vs 2M logs. More data doesn’t help</p>
+</div>
+<div class="card">
+<p class="stat-mid acc">0.06</p>
+<p class="stat-sub">Error from just 1,000 randomized branches</p>
+</div>
+</div>
+</section>
+<section id="causes" class="alt">
+<p class="eyebrow">What went wrong</p>
+<h2>Two failures, both worse on long trajectories</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">Confounded</p>
+<p class="card-text">The agent skipped verification when a task felt easy, and easy tasks succeed anyway. In the logs, skipping looks like a cause of success.</p>
+<p class="card-note">More logs only measure the same bias more precisely.</p>
+</div>
+<div class="card">
+<p class="card-label">Noisy</p>
+<p class="card-text">One check is a small effect next to everything that happens later. At 50 steps the same model’s R² falls to 0.14.</p>
+<p class="card-note">The difference between two predictions is mostly noise.</p>
+</div>
+</div>
+<p class="bottom-line">A bigger value model doesn’t help: what is missing is information, not capacity.</p>
+</section>
+<section id="shape">
+<p class="eyebrow">The abstract problem</p>
+<h2>One shape behind many decisions</h2>
+<p class="formula">Y = μ₀(X, U) + τ(X, U)·W + ε_T<br><span style="color:#4A5754">&#160;&#160;&#160;&#160;baseline&#160;&#160;&#160;effect&#160;&#160;&#160;&#160;&#160;&#160;noise</span></p>
+<table class="grid">
+<tr><th style="width:40%">Property</th><th style="width:60%">In plain words</th></tr>
+<tr><td>The decision needs τ, not Y</td><td>Only the change the decision causes matters</td></tr>
+<tr><td>The effect is small vs the baseline</td><td>1002 vs 1000, and noise grows with the horizon</td></tr>
+<tr><td>Logs are confounded</td><td>Whoever chose W saw things the learner can’t</td></tr>
+<tr><td>Experiments are expensive</td><td>Each costs revenue, compute or calendar time</td></tr>
+</table>
+<p class="small">Examples: notifications and ad load · verify or skip in an agent trajectory · the next experiment in a research loop · a chip-flow tool setting</p>
+</section>
+<section id="captain" class="accent statement">
+<p class="eyebrow">The core idea</p>
+<h2>To weigh the captain, don’t weigh the ship twice and subtract.</h2>
+<p class="lede">A value model predicts ship plus captain, then the ship alone, and takes the difference. Small errors on the ship swamp the captain. Learn the captain’s weight directly.</p>
+</section>
+<section id="subtract" class="alt">
+<p class="eyebrow">Why subtraction fails</p>
+<h2>Two big numbers, one small difference</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">What a response model learns</p>
+<div class="code-block">
+<p class="code">Y(0) = 1000 + background noise</p>
+<p class="code">Y(1) = 1002 + background noise</p>
+</div>
+<p class="card-text">It needs two excellent models of everything else to recover a difference of 2.</p>
+</div>
+<div class="card">
+<p class="card-label">Where its loss goes</p>
+<p class="stat-big warm">98%</p>
+<p class="card-text">of the squared error is about the baseline μ₀, not the effect τ.</p>
+<p class="card-note">Simulation: Var(μ₀) = 12, Var(τ) = 0.25</p>
+</div>
+</div>
+<p class="bottom-line">Capacity and regularization go to the baseline, and two models’ fitting errors show up as fake effects.</p>
+</section>
+<section id="reasons">
+<p class="eyebrow">Same randomized data, no confounding</p>
+<h2>Five reasons a causal model still wins</h2>
+<table class="grid">
+<tr><th style="width:6%">#</th><th style="width:38%">What it does</th><th style="width:56%">In plain words</th></tr>
+<tr><td>①</td><td>Its error follows τ, not μ</td><td>A simple target needs only a simple model</td></tr>
+<tr><td>②</td><td>Its loss aims at the decision</td><td>No capacity spent on how hard the task is</td></tr>
+<tr><td>③</td><td>It removes the baseline first</td><td>Weigh the captain, not two ships</td></tr>
+<tr><td>④</td><td>It uses how W was assigned</td><td>You know the coin: that is free information</td></tr>
+<tr><td>⑤</td><td>It is selected on the effect</td><td>Pick models by effect error, not outcome fit</td></tr>
+</table>
+<p class="bottom-line">Response model: learn Y(x, w), then subtract. Causal model: learn τ(x) from effect-shaped labels.</p>
+</section>
+<section id="measured" class="alt">
+<p class="eyebrow">Measured: same randomized data, six estimators</p>
+<h2>Size the effect model to the effect</h2>
+<table class="grid">
+<tr><th style="width:46%">Estimator</th><th style="width:18%">Type</th><th style="width:12%;text-align:right">n = 2k</th><th style="width:12%;text-align:right">10k</th><th style="width:12%;text-align:right">50k</th></tr>
+<tr><td>T-learner, two GBMs</td><td>response</td><td style="text-align:right">0.985</td><td style="text-align:right">0.652</td><td style="text-align:right">0.374</td></tr>
+<tr><td>S-learner, one GBM</td><td>response</td><td style="text-align:right">0.401</td><td style="text-align:right">0.331</td><td style="text-align:right">0.273</td></tr>
+<tr><td>DR, second stage = same GBM</td><td>causal</td><td style="text-align:right">1.076</td><td style="text-align:right">0.609</td><td style="text-align:right">0.350</td></tr>
+<tr><td>T-learner, stump GBMs</td><td>response</td><td style="text-align:right">0.536</td><td style="text-align:right">0.341</td><td style="text-align:right">0.226</td></tr>
+<tr><td>DR, second stage = stump GBM</td><td>causal</td><td style="text-align:right">0.543</td><td style="text-align:right">0.242</td><td style="text-align:right">0.151</td></tr>
+<tr class="hl"><td>DR, second stage = linear</td><td>causal</td><td style="text-align:right">0.240</td><td style="text-align:right">0.118</td><td style="text-align:right">0.042</td></tr>
+</table>
+<p class="small">RMSE of τ̂ · nonlinear μ₀ in 5 features, τ = 0.5x₁, p = 0.5, 5 seeds · always predicting 0 scores 0.5</p>
+<p class="bottom-line">Same-size DR gains nothing. DR sized to τ wins: 0.042 vs 0.374 at 50k.</p>
+</section>
+<section id="casestudy">
+<p class="eyebrow">Case study · Shi et al., CIKM 2024</p>
+<h2>Pay now, cost later: whom to treat?</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">The decision is a knapsack over effects</p>
+<div class="code-block">
+<p class="code">max  Σᵢ τ_gain(xᵢ) · zᵢ</p>
+<p class="code">s.t. Σᵢ τ_cost(xᵢ) · zᵢ ≤ B</p>
+</div>
+<p class="card-text">Short-term gain now, engagement cost months later. It never asks for anyone’s absolute value.</p>
+</div>
+<div class="card">
+<p class="card-label">Two datasets, two jobs</p>
+<p class="stat-mid">100,000,000</p>
+<p class="card-note">observational rows: what the world looks like</p>
+<p class="stat-mid acc">100,000</p>
+<p class="card-note">randomized rows: what changes when you act</p>
+</div>
+</div>
+<p class="bottom-line">Two users can look identical today and react very differently months later. The job is to tell them apart before treating them.</p>
+</section>
+<section id="results" class="alt">
+<p class="eyebrow">Result</p>
+<h2>More accurate and cheaper at the same time</h2>
+<div class="cards3">
+<div class="card">
+<p class="stat-mid acc">0.77 vs 0.63</p>
+<p class="stat-sub">Product AUCC vs the best baseline, about 20% better</p>
+</div>
+<div class="card">
+<p class="stat-mid acc">0.86 → 0.86</p>
+<p class="stat-sub">With a fully corrupted outcome model. The T-learner falls 0.85 → 0.57</p>
+</div>
+<div class="card">
+<p class="stat-mid acc">+13.8%</p>
+<p class="stat-sub">and +19.0% on two revenue-to-engagement-loss metrics, one-month A/B test</p>
+</div>
+</div>
+<p>Random forests for both stages beat deep causal baselines (CEVAE, Dragonnet). The cost of the experiment turns into savings in model complexity.</p>
+<p class="small">W. Shi et al., Ads Supply Personalization via Doubly Robust Learning, CIKM 2024. Online metrics are relative changes reported without confidence intervals.</p>
+</section>
+<section id="agents">
+<p class="eyebrow">Agents make it cheap</p>
+<h2>Two things agents have that users don’t</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">The logging policy is known</p>
+<p class="card-text">The agent sampled W from its own distribution. Record that probability and the logs become a randomized experiment.</p>
+<p class="code">e(s) = π̃(W = 1 | s)</p>
+<p class="card-note">π̃: after temperature, top-p and top-k</p>
+</div>
+<div class="card">
+<p class="card-label">The state can be snapshotted</p>
+<p class="card-text">Restore a checkpoint, change only W, run both branches with shared seeds. Everything before the branch cancels.</p>
+<p class="code">Var(Y₁−Y₀) = Var Y₁ + Var Y₀ − 2 Cov</p>
+<p class="card-note">Shared seeds raise Cov, so most noise cancels</p>
+</div>
+</div>
+<p class="bottom-line">Where the agent is nearly deterministic (e ≈ 0.99), mix in a known exploration rate at chosen decision points.</p>
+</section>
+<section id="recipe" class="alt">
+<p class="eyebrow">The recipe: verify or skip?</p>
+<h2>Learn τ with a small model</h2>
+<div class="cards">
+<div class="codebox">
+<p class="cl">mu = fit_outcome_model(all_logs)</p>
+<p class="cl">for row in logged_with_propensity:</p>
+<p class="cl">&#160;&#160;e&#160;&#160;&#160;= row.propensity</p>
+<p class="cl">&#160;&#160;res = row.Y - mu(row.s, row.W)</p>
+<p class="cl">&#160;&#160;phi = (row.W - e)/(e*(1-e)) * res</p>
+<p class="cl">&#160;&#160;&#160;&#160;&#160;&#160;+ mu(row.s,1) - mu(row.s,0)</p>
+<p class="cl">&#160;&#160;data.append((row.features, phi))</p>
+<p class="cl cl-acc">tau = fit_small_model(data)</p>
+<p class="cl cl-acc">act = tau(features(s)) &gt; cost(s)</p>
+</div>
+<div class="code-block" style="gap:24px">
+<div class="card">
+<p class="stat-mid warm">0.72</p>
+<p class="stat-sub">Value model on 200k confounded logs: τ error at every horizon</p>
+</div>
+<div class="card">
+<p class="stat-mid acc">0.06 → 0.28</p>
+<p class="stat-sub">DR on 1,000 randomized branches, at T = 1 and T = 200</p>
+</div>
+</div>
+</div>
+<p class="bottom-line">Choose τ models by agreement with held-out paired branches, never by outcome MSE.</p>
+</section>
+<section id="rsi">
+<p class="eyebrow">Self-improving loops</p>
+<h2>Spend interventions where the sign is uncertain</h2>
+<p class="formula" style="font-size:28px">intervene on k ⇔ P(sign wrong)·|τₖ − cₖ|·frequency·stakes &gt; rollout cost</p>
+<div class="cards">
+<div class="card">
+<p class="card-label">The evaluator is optimized too</p>
+<p class="card-text">Each generation trains on what the last judge preferred, so a confounded feature compounds. Keep a held-out, randomized, external check the system never sees.</p>
+</div>
+<div class="card">
+<p class="card-label">Overlap thins across generations</p>
+<p class="card-text">Each new model leaves the data its evaluators were trained on. Re-estimate τ with fresh interventions each round instead of reusing old reward models.</p>
+</div>
+</div>
+<p class="bottom-line">Where the value model and the interventional τ̂ disagree in sign, the value model is extrapolating or confounded.</p>
+</section>
+<section id="takeaway" class="dark statement">
+<p class="eyebrow">Takeaway</p>
+<h2>Observational data shows what the world looks like. A small intervention set shows what changes when you act.</h2>
+<p class="lede">For a small decision with a late, noisy outcome: learn the effect, size the model to it, and spend a randomized budget where the data can’t answer.</p>
+<p class="small">Kennedy 2023 (DR-learner) · Nie &amp; Wager 2021 (R-learner) · Künzel et al. 2019 · Athey et al. 2019 · Shi et al., CIKM 2024 · Previous post: When a Predictive Feature Becomes a Policy</p>
+</section>
+</div></div>
+<div id="bar">
+  <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">← Read the full post</a>
+  <span><button id="prev" aria-label="Previous slide">‹</button> <span id="count"></span> <button id="next" aria-label="Next slide">›</button> <button id="fs" aria-label="Full screen">⛶</button></span>
+</div>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('#deck > section')];
+  const deck = document.getElementById('deck');
+  let i = 0;
+  const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); deck.style.transform = `scale(${s})`; };
+  const show = (n, push = true) => {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    document.getElementById('count').textContent = `${i + 1} / ${slides.length}`;
+    document.getElementById('prog').style.width = `${100 * (i + 1) / slides.length}%`;
+    if (push) history.replaceState(null, '', '#' + (i + 1));
+  };
+  addEventListener('resize', fit); fit();
+  addEventListener('keydown', e => {
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    else if (e.key === 'Home') show(0); else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f') document.documentElement.requestFullscreen?.();
+  });
+  document.getElementById('stage').addEventListener('click', e => show(i + (e.clientX > innerWidth / 3 ? 1 : -1)));
+  document.getElementById('prev').onclick = () => show(i - 1);
+  document.getElementById('next').onclick = () => show(i + 1);
+  document.getElementById('fs').onclick = () => document.documentElement.requestFullscreen?.();
+  let x0 = null;
+  addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+  addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
+  addEventListener('hashchange', () => show((parseInt(location.hash.slice(1)) || 1) - 1, false));
+  show((parseInt(location.hash.slice(1)) || 1) - 1, false);
+})();
+</script>
+</body>
+</html>
