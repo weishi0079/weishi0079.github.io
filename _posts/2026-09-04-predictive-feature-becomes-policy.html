@@ -72,6 +72,8 @@ excerpt: "Longer, more agreeable, more formatted, more confident: four well-know
 <p style="margin-bottom:0">The reward model learned the ride-along feature. RL then manufactured the feature without the quality behind it. This post is about that mechanism, and about why a more accurate reward model doesn't fix it.</p>
 </div>
 
+<p style="margin:0 0 12px"><b>Slides:</b> a 12-slide talk version of this post is <a href="/files/slides/predictive-feature-becomes-policy.html">here</a>.</p>
+
 <div class="tldr"><b>TL;DR.</b> A reward model is trained to <b>predict</b>: "what shows up in high-reward answers?" RL uses it to <b>intervene</b>: "what should I produce more of?" If a hidden context drives both a feature and the reward, the feature predicts reward without causing it. RL then manufactures the feature and spreads it to places where it hurts. The fix is <b>controlled counterfactual data</b>, not a better predictor.</div>
 
 <h2>1. Two different questions</h2>

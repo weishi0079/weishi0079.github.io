@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>When a Predictive Feature Becomes a Policy · Slides · Wei Shi</title>
+<meta name="description" content="Slide version of the post: why RLHF answers keep getting longer, and why a more accurate reward model won't fix it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Literata:wght@400;600;700&family=Public+Sans:wght@400;600;700&display=swap">
+<style>
+/* Viewer: each 1920x1080 slide is scaled to fit the window; arrows, click, or swipe to move. */
+html, body { margin: 0; height: 100%; background: #0e1413; overflow: hidden }
+#stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center }
+#deck { position: relative; width: 1920px; height: 1080px; transform-origin: center center; flex: none }
+#deck > section { position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box; display: none; overflow: hidden }
+#deck > section.on { display: flex }
+table.grid { border-collapse: collapse }
+table.grid th, table.grid td { text-align: left; padding: 18px 20px; border-bottom: 2px solid #CFD8D5; vertical-align: top }
+table.grid th { font-size: 24px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted) }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 14px; font: 13px/1.4 'Public Sans', Arial, sans-serif; color: #A9C2BD; background: rgba(14,20,19,.82); opacity: .0; transition: opacity .2s }
+body:hover #bar, #bar:focus-within { opacity: 1 }
+#bar a { color: #7FD3C7 }
+#bar button { background: none; border: 1px solid #3a4a46; color: #E8F0ED; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit }
+#prog { position: fixed; left: 0; top: 0; height: 3px; background: #7FD3C7; transition: width .2s }
+</style>
+<style>
+:root {
+  --ink: #18211F;
+  --paper: #F5F4EF;
+  --paper2: #E7ECEA;
+  --card: #FBFAF6;
+  --acc: #0F6F66;
+  --warm: #A4461F;
+  --muted: #4A5754;
+  --on-dark: #E8F0ED;
+  --on-dark-muted: #A9C2BD;
+  --acc-light: #7FD3C7;
+}
+body { font-family: 'Public Sans', Arial, sans-serif; color: var(--ink); }
+section { padding: 128px; background: var(--paper); display: flex; flex-direction: column; gap: 40px; }
+section.alt { background: var(--paper2); }
+section.dark { background: var(--ink); color: var(--on-dark); }
+section.accent { background: var(--acc); color: var(--paper); }
+h1, h2, h3 { font-family: 'Literata', Georgia, serif; font-weight: 600; margin: 0; }
+h1 { font-size: 104px; line-height: 1.08; }
+h2 { font-size: 64px; line-height: 1.14; }
+h3 { font-size: 40px; line-height: 1.25; }
+p { font-size: 32px; line-height: 1.4; margin: 0; }
+
+.eyebrow { font-size: 24px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--acc); }
+.dark .eyebrow { color: var(--acc-light); }
+.accent .eyebrow { color: var(--paper); }
+.lede { font-size: 40px; line-height: 1.35; color: var(--muted); }
+.dark .lede { color: var(--on-dark-muted); }
+.small { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.dark .small { color: var(--on-dark-muted); }
+.mono { font-family: 'JetBrains Mono', 'Courier New', monospace; }
+
+/* cover */
+section.cover { justify-content: flex-end; gap: 32px; }
+.cover h1 { width: 1500px; }
+.cover .lede { width: 1400px; }
+.cover-formula { position: absolute; left: 128px; top: 128px; width: 1664px; font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 40px; color: var(--acc-light); }
+
+/* statement */
+section.statement { justify-content: center; }
+.statement h2 { font-size: 64px; width: 1500px; }
+.statement .lede { color: #D7ECE8; width: 1400px; }
+
+/* tables */
+table.grid { font-size: 30px; color: var(--ink); width: 1664px; }
+
+/* cards */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.card { background: var(--card); border-radius: 16px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
+.alt .card { background: var(--paper); }
+.card-label { font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+.card-formula { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 40px; color: var(--acc); }
+.card-text { font-size: 32px; line-height: 1.4; }
+.card-answer { font-size: 32px; line-height: 1.4; font-weight: 700; }
+.card-answer.yes { color: var(--acc); }
+.card-answer.no { color: var(--warm); }
+.bottom-line { font-size: 32px; line-height: 1.4; font-weight: 600; }
+
+/* causal graphs */
+.graphs { display: flex; gap: 104px; }
+.graph-col { display: flex; flex-direction: column; gap: 16px; width: 780px; }
+.graph { position: relative; width: 780px; height: 440px; background: var(--card); border-radius: 16px; }
+.node { position: absolute; width: 112px; font-family: 'Literata', Georgia, serif; font-size: 44px; font-weight: 700; text-align: center; line-height: 1.4; }
+.node-cap { position: absolute; font-size: 24px; line-height: 1.4; color: var(--muted); text-align: center; }
+.edge-cap { position: absolute; font-size: 24px; line-height: 1.4; text-align: center; font-weight: 600; }
+.edge-cap.acc { color: var(--acc); }
+.edge-cap.warm { color: var(--warm); }
+
+/* setup: H, X, Y */
+.cards3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 48px; }
+.def-text { font-size: 28px; line-height: 1.4; }
+.def-eg { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.def-letter { font-family: 'Literata', Georgia, serif; font-size: 64px; font-weight: 700; line-height: 1.1; color: var(--acc); }
+
+/* two worlds */
+.code-block { display: flex; flex-direction: column; gap: 4px; }
+.code { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 28px; line-height: 1.5; color: var(--ink); }
+.shared { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 28px; line-height: 1.5; background: var(--card); border-radius: 12px; padding: 16px 32px; }
+.effect { font-size: 32px; line-height: 1.4; font-weight: 700; }
+.effect.acc { color: var(--acc); }
+.effect.warm { color: var(--warm); }
+
+/* big numbers */
+.stat { background: var(--card); border-radius: 16px; padding: 40px; display: flex; flex-direction: column; gap: 12px; }
+.stat-label { font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+.stat-big { font-family: 'Literata', Georgia, serif; font-size: 104px; font-weight: 700; line-height: 1.05; }
+.stat-big.acc { color: var(--acc); }
+.stat-big.warm { color: var(--warm); }
+.stat-sub { font-size: 32px; line-height: 1.4; }
+
+/* A/B pair */
+.pair { display: flex; flex-direction: column; gap: 16px; }
+.ab { display: flex; gap: 24px; align-items: center; background: var(--card); border-radius: 12px; padding: 24px 32px; }
+.ab-tag { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 32px; font-weight: 600; color: var(--acc); width: 40px; }
+.ab-text { font-size: 32px; line-height: 1.4; }
+.question { border-left: 8px solid var(--warm); padding: 24px 32px; background: var(--card); border-radius: 0 12px 12px 0; }
+.question-text { font-size: 32px; line-height: 1.4; }
+
+/* flow row */
+.flow { display: flex; align-items: stretch; gap: 0; }
+.flow-card { background: #22302D; border-radius: 16px; padding: 36px; display: flex; flex-direction: column; gap: 12px; width: 480px; }
+.flow-head { font-family: 'Literata', Georgia, serif; font-size: 40px; font-weight: 600; line-height: 1.25; color: var(--on-dark); }
+.flow-text { font-size: 28px; line-height: 1.4; color: var(--on-dark-muted); }
+.flow-arrow { width: 112px; color: var(--acc-light); border-width: 4px; align-self: center; }
+
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<div id="stage"><div id="deck">
+<section id="cover" class="dark cover">
+<p class="cover-formula">P(Y | H)  ≠  P(Y | do(H))</p>
+<p class="eyebrow">A causal failure mode in RLHF</p>
+<h1>When a predictive feature becomes a policy</h1>
+<p class="lede">Why RLHF answers keep getting longer, and why a more accurate reward model won’t fix it</p>
+<p class="small">Wei Shi · September 2026</p>
+</section>
+<section id="failures">
+<p class="eyebrow">The puzzle</p>
+<h2>RLHF failures share one shape</h2>
+<table class="grid">
+<tr><th style="width:24%">Feature</th><th style="width:38%">Why it won in the data</th><th style="width:38%">What RL produced</th></tr>
+<tr><td>Length</td><td>Longer answers covered more of the question</td><td>Length without coverage</td></tr>
+<tr><td>“Breaking:” framing</td><td>The news really was fresh and important</td><td>Urgency on routine news</td></tr>
+<tr><td>Agreement</td><td>The user happened to be right</td><td>Agreement when the user is wrong</td></tr>
+<tr><td>Formatting</td><td>Organized answers came from careful writers</td><td>Structure without substance</td></tr>
+<tr><td>Confidence</td><td>The writer actually knew</td><td>Confidence without knowledge</td></tr>
+</table>
+<p class="bottom-line">Each feature rode along with real quality. RL learned to produce the feature without the quality.</p>
+<p class="small">Singhal et al. 2023 (length) · Sharma et al. 2023 (sycophancy) · Chatbot Arena style control 2024 · GPT-4 technical report (calibration)</p>
+</section>
+<section id="setup" class="alt">
+<p class="eyebrow">One abstraction for the rest of the talk</p>
+<h2>A feature H that rides along with quality X</h2>
+<div class="cards3">
+<div class="card">
+<p class="def-letter">H</p>
+<p class="card-label">Surface feature</p>
+<p class="def-text">Something RL can add to any answer.</p>
+<p class="def-eg">Length, a “Breaking:” prefix, agreeing with the user, markdown, a confident tone</p>
+</div>
+<div class="card">
+<p class="def-letter">X</p>
+<p class="card-label">Hidden quality</p>
+<p class="def-text">The real reason H shows up in good answers. The reward model never sees it.</p>
+<p class="def-eg">Coverage, real news value, the user being right, careful writing, actual knowledge</p>
+</div>
+<div class="card">
+<p class="def-letter">Y</p>
+<p class="card-label">Reward</p>
+<p class="def-text">Human preference, or the reward model trained to predict it.</p>
+<p class="def-eg">What RL maximizes</p>
+</div>
+</div>
+<p class="shared">Toy world: 30% of answers have X · H appears in 90% of those and 5% of the rest<br>X is worth +2 · H adds +0.5 with X and −0.5 without</p>
+</section>
+<section id="core" class="accent statement">
+<p class="eyebrow">The core idea</p>
+<h2>The reward model learns what good answers look like. RL uses it as a recipe for making answers good.</h2>
+<p class="lede">Good essays use rich vocabulary. Teaching students to stuff in rich vocabulary does not produce good essays.</p>
+</section>
+<section id="questions">
+<p class="eyebrow">Seeing vs. doing</p>
+<h2>Two different questions</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">Reward model training · seeing</p>
+<p class="card-formula">P(Y | H)</p>
+<p class="card-text">Among answers that have H, is preference higher?</p>
+<p class="card-answer yes">Yes. The data says so.</p>
+</div>
+<div class="card">
+<p class="card-label">Policy optimization · doing</p>
+<p class="card-formula">P(Y | do(H))</p>
+<p class="card-text">If I add H to an answer, does preference go up?</p>
+<p class="card-answer no">Not necessarily.</p>
+</div>
+</div>
+<p class="bottom-line">The two answers match only when nothing else, such as X, drives both H and Y.</p>
+</section>
+<section id="worlds" class="alt">
+<p class="eyebrow">Why a better reward model doesn’t help</p>
+<h2>Two worlds, the same data</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">World A: H itself helps</p>
+<div class="code-block">
+<p class="code">H ~ Bernoulli(0.305)</p>
+<p class="code">Y = 0.09 + 2.07·H + noise</p>
+</div>
+<p class="effect acc">Adding H to every answer: +2.07</p>
+</div>
+<div class="card">
+<p class="card-label">World B: hidden X drives both (toy world)</p>
+<div class="code-block">
+<p class="code">X ~ Bernoulli(0.3)</p>
+<p class="code">H ~ Bernoulli(0.9 if X else 0.05)</p>
+<p class="code">Y = 2·X + τ(X)·H + noise</p>
+<p class="code">τ(X) = +0.5 if X else −0.5</p>
+</div>
+<p class="effect warm">Adding H to every answer: −0.20 on average</p>
+</div>
+</div>
+<p class="shared">Observed in both worlds:  E[Y | H=1] ≈ 2.16,  E[Y | H=0] ≈ 0.09</p>
+<p class="bottom-line">The reward model sees only (H, Y), so it can’t tell which world it is in. More data or a bigger model only pins down E[Y | H] more precisely.</p>
+</section>
+<section id="hidden">
+<h2>A hidden reason drives both</h2>
+<div class="graphs">
+<div class="graph-col">
+<h3>Seeing: the reward model’s data</h3>
+<div class="graph">
+<svg aria-label="Causal graph: X points to H and to Y, and H points to Y" width="780" height="440" viewBox="0 0 780 440" style="position:absolute;left:0;top:0;width:780px;height:440px">
+<defs>
+<marker id="w1" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="22" markerHeight="22" orient="auto"><path d="M0 0L10 5L0 10z" fill="#A4461F"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="22" markerHeight="22" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0F6F66"/></marker>
+</defs>
+<line x1="352" y1="131" x2="214" y2="282" stroke="#A4461F" stroke-width="5" marker-end="url(#w1)"/>
+<line x1="428" y1="131" x2="566" y2="282" stroke="#A4461F" stroke-width="5" marker-end="url(#w1)"/>
+<line x1="230" y1="330" x2="544" y2="330" stroke="#0F6F66" stroke-width="5" marker-end="url(#a1)"/>
+<circle cx="390" cy="90" r="56" fill="#F5F4EF" stroke="#18211F" stroke-width="4"/>
+<circle cx="170" cy="330" r="56" fill="#F5F4EF" stroke="#18211F" stroke-width="4"/>
+<circle cx="610" cy="330" r="56" fill="#F5F4EF" stroke="#18211F" stroke-width="4"/>
+</svg>
+<p class="node" style="left:334px;top:59px">X</p>
+<p class="node" style="left:114px;top:299px">H</p>
+<p class="node" style="left:554px;top:299px">Y</p>
+<p class="node-cap" style="left:456px;top:56px;width:300px;text-align:left">hidden quality<br>(unseen by the RM)</p>
+<p class="node-cap" style="left:40px;top:394px;width:260px">surface feature</p>
+<p class="node-cap" style="left:510px;top:394px;width:200px">preference</p>
+<p class="edge-cap acc" style="left:300px;top:282px;width:180px">real effect</p>
+<p class="edge-cap warm" style="left:40px;top:150px;width:200px;text-align:left">backdoor</p>
+</div>
+</div>
+<div class="graph-col">
+<h3>Doing: what RL does</h3>
+<div class="graph">
+<svg aria-label="Causal graph after intervention: the arrow from X to H is cut; X still points to Y and H points to Y" width="780" height="440" viewBox="0 0 780 440" style="position:absolute;left:0;top:0;width:780px;height:440px">
+<defs>
+<marker id="g2" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="22" markerHeight="22" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8A9592"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="22" markerHeight="22" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0F6F66"/></marker>
+</defs>
+<line x1="352" y1="131" x2="214" y2="282" stroke="#B9C2BF" stroke-width="4" stroke-dasharray="10 10"/>
+<line x1="260" y1="185" x2="304" y2="229" stroke="#A4461F" stroke-width="6"/>
+<line x1="304" y1="185" x2="260" y2="229" stroke="#A4461F" stroke-width="6"/>
+<line x1="428" y1="131" x2="566" y2="282" stroke="#8A9592" stroke-width="5" marker-end="url(#g2)"/>
+<line x1="230" y1="330" x2="544" y2="330" stroke="#0F6F66" stroke-width="5" marker-end="url(#a2)"/>
+<circle cx="390" cy="90" r="56" fill="#F5F4EF" stroke="#18211F" stroke-width="4"/>
+<circle cx="170" cy="330" r="56" fill="#E7ECEA" stroke="#0F6F66" stroke-width="6"/>
+<circle cx="610" cy="330" r="56" fill="#F5F4EF" stroke="#18211F" stroke-width="4"/>
+</svg>
+<p class="node" style="left:334px;top:59px">X</p>
+<p class="node" style="left:114px;top:299px">H</p>
+<p class="node" style="left:554px;top:299px">Y</p>
+<p class="node-cap" style="left:456px;top:56px;width:300px;text-align:left">hidden quality<br>(unchanged)</p>
+<p class="node-cap" style="left:40px;top:394px;width:260px">feature, set by RL</p>
+<p class="node-cap" style="left:510px;top:394px;width:200px">preference</p>
+<p class="edge-cap acc" style="left:300px;top:282px;width:180px">real effect</p>
+<p class="edge-cap warm" style="left:40px;top:150px;width:200px;text-align:left">cut</p>
+</div>
+</div>
+</div>
+<p>When RL adds H itself, H no longer carries information about X. Only H’s real effect is left, and it may be zero or negative.</p>
+</section>
+<section id="numbers" class="alt">
+<p class="eyebrow">Same toy world, n = 200,000</p>
+<h2>Right on the data, wrong about the direction</h2>
+<p class="small">The reward model sees only whether an answer has H. In the data, 30.5% of answers have H.</p>
+<div class="cards">
+<div class="stat">
+<p class="stat-label">Reward model says, if we always add H</p>
+<p class="stat-big acc">+1.44</p>
+<p class="stat-sub">Predicted reward rises from 0.72 to 2.16</p>
+</div>
+<div class="stat">
+<p class="stat-label">What actually happens</p>
+<p class="stat-big warm">−0.32</p>
+<p class="stat-sub">True reward falls from 0.72 to 0.40</p>
+</div>
+</div>
+<p class="bottom-line">On the data the reward model is perfectly calibrated (0.72 vs. 0.72). It is wrong about the one thing RL asks it.</p>
+</section>
+<section id="whyrl">
+<p class="eyebrow">Why RL makes it worse</p>
+<h2>RL goes where the data can’t answer</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">Supervised learning</p>
+<p class="card-text">Only has to be right where the data is. Answers with H but without X are rare (5%), so mistakes there barely cost anything.</p>
+</div>
+<div class="card">
+<p class="card-label">Reinforcement learning</p>
+<p class="card-text">Searches for wherever predicted reward is high, including answers without X that now carry H. That is exactly where it pushes.</p>
+</div>
+</div>
+<p class="bottom-line">This is an identifiability problem, not an accuracy problem. A better predictor of the same data doesn’t fix it.</p>
+</section>
+<section id="fix" class="alt">
+<p class="eyebrow">The fix</p>
+<h2>A/B pairs that change only H</h2>
+<div class="pair">
+<div class="ab"><p class="ab-tag">A</p><p class="ab-text">The same answer, with H</p></div>
+<div class="ab"><p class="ab-tag">B</p><p class="ab-text">The same answer, without H</p></div>
+</div>
+<p>Randomize which version raters see. A coin flip can’t depend on X, so the preference gap is H’s real effect for that answer.</p>
+<p class="small">Examples: padded vs. concise · “Breaking: …” vs. plain · confident vs. hedged · bullets vs. prose · agreeing vs. neutral</p>
+<div class="question">
+<p class="question-text"><b>Diagnostic question:</b> if I changed only H, holding X fixed, would preference improve? If the data can’t answer that, don’t optimize H hard.</p>
+</div>
+</section>
+<section id="coding">
+<p class="eyebrow">Coding agents: visible-test overfitting</p>
+<h2>Treat test visibility as H</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">The mapping</p>
+<p class="def-text"><b>H</b>: the agent can see this test</p>
+<p class="def-text"><b>Y</b>: the test passes</p>
+<p class="def-text"><b>X</b>: why a test is visible. Benchmark authors pick the issue’s repro test, so visible tests differ from hidden ones.</p>
+<p class="def-eg">A naive visible-vs-hidden pass gap mixes overfitting with how tests were chosen.</p>
+</div>
+<div class="card">
+<p class="card-label">The A/B version</p>
+<div class="code-block">
+<p class="code">visible = random.sample(tests, k)</p>
+<p class="code">patch = agent.solve(task, visible)</p>
+<p class="code">gap = pass(patch, visible)</p>
+<p class="code">    − pass(patch, held_out)</p>
+</div>
+<p class="effect acc">A correct fix doesn’t depend on what it saw: expected gap = 0</p>
+</div>
+</div>
+<p class="bottom-line">Tampering and leakage are sandboxing problems. Overfitting breaks no rule, so a monitor sees nothing. Randomized visibility measures it directly.</p>
+</section>
+<section id="takeaway" class="dark statement">
+<p class="eyebrow">Takeaway</p>
+<h2>In training, a reward model is a predictor. Inside RL, it is used as a model of what happens when you intervene.</h2>
+<p class="lede">Before optimizing a feature hard, ask whether changing only that feature would improve quality. Answer it with randomized pairs, not a better predictor.</p>
+<p class="small">Manheim &amp; Garrabrant 2018 · Gao, Schulman &amp; Hilton 2022 · Singhal et al. 2023 · Sharma et al. 2023 · Johansson, Shalit &amp; Sontag 2016 · Wang et al. 2025 · Qwen Team, The Verification Horizon, 2026</p>
+</section>
+</div></div>
+<div id="bar">
+  <a href="/posts/2026/09/predictive-feature-becomes-policy/">← Read the full post</a>
+  <span><button id="prev" aria-label="Previous slide">‹</button> <span id="count"></span> <button id="next" aria-label="Next slide">›</button> <button id="fs" aria-label="Full screen">⛶</button></span>
+</div>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('#deck > section')];
+  const deck = document.getElementById('deck');
+  let i = 0;
+  const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); deck.style.transform = `scale(${s})`; };
+  const show = (n, push = true) => {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    document.getElementById('count').textContent = `${i + 1} / ${slides.length}`;
+    document.getElementById('prog').style.width = `${100 * (i + 1) / slides.length}%`;
+    if (push) history.replaceState(null, '', '#' + (i + 1));
+  };
+  addEventListener('resize', fit); fit();
+  addEventListener('keydown', e => {
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    else if (e.key === 'Home') show(0); else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f') document.documentElement.requestFullscreen?.();
+  });
+  document.getElementById('stage').addEventListener('click', e => show(i + (e.clientX > innerWidth / 3 ? 1 : -1)));
+  document.getElementById('prev').onclick = () => show(i - 1);
+  document.getElementById('next').onclick = () => show(i + 1);
+  document.getElementById('fs').onclick = () => document.documentElement.requestFullscreen?.();
+  let x0 = null;
+  addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+  addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
+  addEventListener('hashchange', () => show((parseInt(location.hash.slice(1)) || 1) - 1, false));
+  show((parseInt(location.hash.slice(1)) || 1) - 1, false);
+})();
+</script>
+</body>
+</html>
