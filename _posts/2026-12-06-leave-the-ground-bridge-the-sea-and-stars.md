@@ -1,6 +1,8 @@
 ---
 title: 'Leave the Ground, Bridge the Sea and Stars'
 date: 2026-12-06
+lang: zh
+read_time: false
 permalink: /posts/2026/12/leave-the-ground-bridge-the-sea-and-stars/
 tags:
   - essay
@@ -11,6 +13,8 @@ excerpt: "离地于两境，星与海之桥。南湾的冬天与武汉的夏天�
 ---
 
 ## 离地于两境，星与海之桥
+
+*[Read in English](/posts/2026/12/leave-the-ground-bridge-the-sea-and-stars-en/)*
 
 最近醒来都感觉我的脸陷入深蓝色的枕头，松弛的暖意从睡衣袖口缓缓弥散。阳光从白色的百叶窗缝隙射进来，带着寒气。
 
