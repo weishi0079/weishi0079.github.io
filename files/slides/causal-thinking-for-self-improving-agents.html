@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Causal Thinking for Self-Improving Agents · Slides · Wei Shi</title>
+<meta name="description" content="Slide version of the post: the four causal skills a self-improving model needs, and where to train them.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Literata:wght@400;600;700&family=Public+Sans:wght@400;600;700&display=swap">
+<style>
+/* Viewer: each 1920x1080 slide is scaled to fit the window; arrows, click, or swipe to move. */
+html, body { margin: 0; height: 100%; background: #0e1413; overflow: hidden }
+#stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center }
+#deck { position: relative; width: 1920px; height: 1080px; transform-origin: center center; flex: none }
+#deck > section { position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box; display: none; overflow: hidden }
+#deck > section.on { display: flex }
+table.grid { border-collapse: collapse }
+table.grid th, table.grid td { text-align: left; padding: 0.35em 0.6em; border-bottom: 2px solid #CFD8D5; vertical-align: top }
+table.grid th { font-size: 24px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted) }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 14px; font: 13px/1.4 'Public Sans', Arial, sans-serif; color: #A9C2BD; background: rgba(14,20,19,.82); opacity: .0; transition: opacity .2s }
+body:hover #bar, #bar:focus-within { opacity: 1 }
+#bar a { color: #7FD3C7 }
+#bar button { background: none; border: 1px solid #3a4a46; color: #E8F0ED; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit }
+#prog { position: fixed; left: 0; top: 0; height: 3px; background: #7FD3C7; transition: width .2s }
+</style>
+<style>
+:root {
+  --ink: #18211F;
+  --paper: #F5F4EF;
+  --paper2: #E7ECEA;
+  --card: #FBFAF6;
+  --acc: #0F6F66;
+  --warm: #A4461F;
+  --blue: #2F5FD0;
+  --muted: #4A5754;
+  --on-dark: #E8F0ED;
+  --on-dark-muted: #A9C2BD;
+  --acc-light: #7FD3C7;
+  --hl: #D6E8E3;
+}
+body { font-family: 'Public Sans', Arial, sans-serif; color: var(--ink); }
+section { padding: 128px; background: var(--paper); display: flex; flex-direction: column; gap: 40px; }
+section.alt { background: var(--paper2); }
+section.dark { background: var(--ink); color: var(--on-dark); }
+section.accent { background: var(--acc); color: var(--paper); }
+h1, h2, h3 { font-family: 'Literata', Georgia, serif; font-weight: 600; margin: 0; }
+h1 { font-size: 104px; line-height: 1.08; }
+h2 { font-size: 64px; line-height: 1.14; }
+h3 { font-size: 36px; line-height: 1.25; }
+p { font-size: 32px; line-height: 1.4; margin: 0; }
+
+.eyebrow { font-size: 24px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--acc); }
+.dark .eyebrow { color: var(--acc-light); }
+.accent .eyebrow { color: var(--paper); }
+.lede { font-size: 40px; line-height: 1.35; color: var(--muted); }
+.dark .lede { color: var(--on-dark-muted); }
+.small { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.dark .small { color: var(--on-dark-muted); }
+.bottom-line { font-size: 32px; line-height: 1.4; font-weight: 600; }
+
+/* cover and statements */
+section.cover { justify-content: flex-end; gap: 32px; }
+.cover h1 { width: 1500px; }
+.cover .lede { width: 1400px; }
+.cover-formula { position: absolute; left: 128px; top: 128px; width: 1664px; font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 36px; color: var(--acc-light); }
+section.statement { justify-content: center; }
+.statement h2 { font-size: 64px; width: 1500px; }
+.statement .lede { color: #D7ECE8; width: 1400px; }
+
+/* cards */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.cards3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 40px; }
+.cards4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 32px; }
+.card { background: var(--card); border-radius: 16px; padding: 36px; display: flex; flex-direction: column; gap: 14px; }
+.alt .card { background: var(--paper); }
+.card.hot { border: 4px solid var(--warm); }
+.card-label { font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+.card-text { font-size: 28px; line-height: 1.4; }
+.card-note { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.step-num { font-family: 'Literata', Georgia, serif; font-size: 56px; font-weight: 700; line-height: 1.1; color: var(--acc); }
+.card.hot .step-num { color: var(--warm); }
+
+/* lists inside cards */
+.card ul { margin: 0; padding-left: 32px; display: flex; flex-direction: column; gap: 10px; }
+.card li { font-size: 26px; line-height: 1.4; }
+
+/* numbers and formulas */
+.stat-mid { font-family: 'Literata', Georgia, serif; font-size: 64px; font-weight: 700; line-height: 1.1; }
+.stat-mid.acc { color: var(--acc); }
+.stat-mid.warm { color: var(--warm); }
+.formula { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 30px; line-height: 1.5; color: var(--acc); background: var(--card); border-radius: 12px; padding: 20px 32px; }
+.alt .formula { background: var(--paper); }
+.mono { font-family: 'JetBrains Mono', 'Courier New', monospace; }
+
+/* tables */
+table.grid { font-size: 28px; color: var(--ink); width: 1664px; }
+
+/* spectrum */
+.band { position: relative; width: 1664px; height: 150px; }
+.band-label { position: absolute; font-size: 28px; font-weight: 700; }
+.band-end { font-size: 24px; color: var(--muted); }
+.spec-row { display: flex; justify-content: space-between; }
+.spec-col { width: 520px; display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center; }
+.spec-col h3 { font-size: 34px; }
+.spec-tool { font-size: 26px; line-height: 1.35; }
+.spec-ex { font-size: 24px; line-height: 1.4; color: var(--muted); background: var(--card); border-radius: 12px; padding: 14px 20px; width: 480px; text-align: center; }
+
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<div id="stage"><div id="deck">
+<section id="cover" class="dark cover">
+<p class="cover-formula">held-out gap = claimed gain − re-measured gain</p>
+<p class="eyebrow">Self-improving agents</p>
+<h1>Causal thinking for self-improving agents</h1>
+<p class="lede">Proposing changes is no longer the hard part. Telling which ones worked is.</p>
+<p class="small">Wei Shi · fourth post in a series on causal thinking for LLM training</p>
+</section>
+<section id="loop">
+<p class="eyebrow">The bottleneck is attribution</p>
+<h2>A self-improvement loop runs experiments on itself</h2>
+<div class="cards4">
+<div class="card">
+<p class="step-num">1</p>
+<h3>Propose a change</h3>
+<p class="card-text">Models are already good at this.</p>
+</div>
+<div class="card">
+<p class="step-num">2</p>
+<h3>Evaluate it</h3>
+<p class="card-text">Often a few hundred tasks and one seed.</p>
+</div>
+<div class="card hot">
+<p class="step-num">3</p>
+<h3>Attribute the result</h3>
+<p class="card-text">The change, or noise, leakage, drift?</p>
+</div>
+<div class="card hot">
+<p class="step-num">4</p>
+<h3>Accept or reject</h3>
+<p class="card-text">Accepted changes are the base for every later round.</p>
+</div>
+</div>
+<p class="bottom-line">Steps 3 and 4 are where loops go wrong, and errors compound: a false improvement becomes the starting point of the next round and steers the search.</p>
+</section>
+<section id="capabilities" class="alt">
+<p class="eyebrow">What a model needs</p>
+<h2>Four skills a good scientist has</h2>
+<table class="grid">
+<tr><th style="width:30%">Capability</th><th style="width:40%">What it means</th><th style="width:30%">Typical failure today</th></tr>
+<tr><td>1. Read the history causally</td><td>Spot bundled changes, seed noise, leakage and drift in an experiment log</td><td>Crediting the most plausible-sounding change</td></tr>
+<tr><td>2. Know what is identifiable</td><td>Say “the log cannot answer this; we need an ablation”</td><td>Writing a confident story after the fact</td></tr>
+<tr><td>3. Design the cheapest intervention</td><td>Choose the experiment that separates the live explanations</td><td>One change at a time, one seed, a fixed eval size</td></tr>
+<tr><td>4. Accept with calibration</td><td>Control false discoveries, then re-check winners on fresh data</td><td>Accepting anything above the last best score</td></tr>
+</table>
+<p class="small">Capabilities 1 and 2 read evidence. Capability 3 decides when to stop reading and run an experiment. Capability 4 decides what to keep.</p>
+</section>
+<section id="history">
+<p class="eyebrow">Capability 1 · Read the history causally</p>
+<h2>The confounders are predictable</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">In deployment logs</p>
+<ul>
+<li><b>Task difficulty.</b> Hard requests get longer answers and lower ratings.</li>
+<li><b>Who the user is.</b> Experts ask harder questions and rate more harshly.</li>
+<li><b>Who rates at all.</b> Mostly the delighted or the annoyed.</li>
+<li><b>Time.</b> Model and interface updates move ratings and features together.</li>
+</ul>
+</div>
+<div class="card">
+<p class="card-label">In a loop’s own history</p>
+<ul>
+<li><b>Bundled changes.</b> Credit goes to whichever edit the story favors.</li>
+<li><b>Seeds and small evals.</b> On 200 tasks, a pass rate near 50% has a standard error of about 3.5 points.</li>
+<li><b>Leakage and drift.</b> The eval leaks into the data; infrastructure changes.</li>
+<li><b>Verifier drift.</b> “Looks clean to the monitor” becomes a feature to learn.</li>
+</ul>
+</div>
+</div>
+<p class="bottom-line">The skill: list what competes with “the change worked,” and say which explanations the log can rule out.</p>
+</section>
+<section id="identify" class="alt">
+<p class="eyebrow">Capability 2 · Know what the log cannot answer</p>
+<h2>Some questions have no answer in the data</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">Same data, two worlds</p>
+<p class="card-text">In the first post, two worlds produce identical data. Adding H helps in one (+2.07) and hurts in the other (−0.20).</p>
+<p class="card-text">No estimator can tell them apart, however much data it sees. That is an identifiability problem, not an accuracy problem.</p>
+</div>
+<div class="card">
+<p class="card-label">Overlap: watch the effective sample size</p>
+<p class="formula">ESS = (Σ wᵢ)² / Σ wᵢ²<br>wᵢ = π(aᵢ | xᵢ) / μ(aᵢ | xᵢ)</p>
+<p class="card-text">With the logged sampling probabilities μ, a new policy π can be evaluated offline. When ESS collapses, π is asking about responses μ almost never produced.</p>
+<p class="card-note">A loop hits the same wall: it explores near home, so distant changes are extrapolation.</p>
+</div>
+</div>
+<p class="bottom-line">The skill: say “the log cannot answer this,” and name the experiment that would.</p>
+</section>
+<section id="statement" class="accent statement">
+<p class="eyebrow">Observe or intervene</p>
+<h2>Causal-inference tools are what you use when you can’t run the experiment.</h2>
+<p class="lede">So the third skill is knowing when to stop reading the logs and buy an answer instead, and how cheaply you can.</p>
+</section>
+<section id="spectrum">
+<p class="eyebrow">Capability 3 · Observe or intervene</p>
+<h2>It depends on how cheaply you can intervene</h2>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div class="spec-row"><p class="band-end">cheap to intervene</p><p class="band-end">costly to intervene →</p></div>
+<div class="band">
+<svg aria-label="A band from left to right: the share of run the experiment shrinks and the share of infer from logged data grows as interventions get more costly" width="1664" height="150" viewBox="0 0 1664 150" style="position:absolute;left:0;top:0;width:1664px;height:150px">
+<polygon points="0,0 1664,0 1664,8 0,142" fill="#2F5FD0" fill-opacity="0.18"/>
+<polygon points="0,142 1664,8 1664,150 0,150" fill="#A4461F" fill-opacity="0.18"/>
+<line x1="0" y1="142" x2="1664" y2="8" stroke="#4A5754" stroke-width="2" stroke-dasharray="10 10"/>
+<rect x="1" y="1" width="1662" height="148" fill="none" stroke="#CFD8D5" stroke-width="2"/>
+</svg>
+<p class="band-label" style="left:32px;top:22px;width:600px;color:#2F5FD0">run the experiment</p>
+<p class="band-label" style="left:1032px;top:88px;width:600px;text-align:right;color:#A4461F">infer from logged data</p>
+</div>
+</div>
+<div class="spec-row">
+<div class="spec-col">
+<h3>Synthetic worlds</h3>
+<p class="spec-tool">Set every true effect,<br>grade answers against it</p>
+<p class="spec-ex">toy causal models · logs with planted effects · semi-synthetic benchmarks</p>
+</div>
+<div class="spec-col">
+<h3>Proxy evaluation</h3>
+<p class="spec-tool">Pair runs on the proxy,<br>check it tracks the target</p>
+<p class="spec-ex">Lean proofs · unit tests · LLM judges · held-out sets · small runs · chip simulators</p>
+</div>
+<div class="spec-col">
+<h3>Real-world deployment</h3>
+<p class="spec-tool">Log propensities, adjust,<br>keep a random slice</p>
+<p class="spec-ex">A/B tests · production logs · chips back from the fab</p>
+</div>
+</div>
+</section>
+<section id="design" class="alt">
+<p class="eyebrow">Capability 3 · Buy the missing answer cheaply</p>
+<h2>Spend experiments where inference can’t answer</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">In deployment</p>
+<ul>
+<li><b>Log propensities.</b> Record the probability each response was given, after temperature and truncation.</li>
+<li><b>Keep a small randomized slice.</b> Too small to train on, but an unbiased anchor for the observational estimates.</li>
+<li><b>Model who rates.</b> Treat “left a rating” as its own outcome.</li>
+<li><b>Long horizons raise its value.</b> A small randomized budget beats a much larger model on confounded logs.</li>
+</ul>
+</div>
+<div class="card">
+<p class="card-label">On a proxy</p>
+<ul>
+<li><b>Factorial designs.</b> Several changes and their interactions at once.</li>
+<li><b>Paired seeds.</b> Same seeds and tasks in both arms, so noise cancels.</li>
+<li><b>Power before running.</b> Size the eval to the effect you need to see.</li>
+<li><b>Sequential stopping.</b> Drop clear losers early.</li>
+<li><b>Distrust proxies.</b> “Works at small scale” is itself a predictive feature.</li>
+<li><b>Learn the effect, not the score.</b> Model the difference a change makes.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="accept">
+<p class="eyebrow">Capability 4 · Accept with a calibrated error rate</p>
+<h2>Winners look better than they are</h2>
+<div class="cards3">
+<div class="card">
+<p class="card-label">The winner’s curse</p>
+<p class="stat-mid warm">≈ +6.5</p>
+<p class="card-text">points for the best of 20 changes that do nothing, on 200 tasks (SE ≈ 3.5)</p>
+<p class="card-note">Illustration: the expected maximum of 20 pure-noise gains</p>
+</div>
+<div class="card">
+<p class="card-label">The proxy is not the target</p>
+<p class="card-text">A held-out set reused every round stops being held out. A small run can rank changes differently from a large one.</p>
+<p class="card-note">Check the proxy against occasional real outcomes</p>
+</div>
+<div class="card">
+<p class="card-label">The fix</p>
+<p class="card-text">Treat each change as a hypothesis and control the false discovery rate: Benjamini–Hochberg for a batch, online FDR for a loop.</p>
+<p class="card-text">Then re-measure the winners on fresh data, and report that number.</p>
+</div>
+</div>
+<p class="bottom-line">Replace “accept anything above the last best score” with an error-rate target.</p>
+</section>
+<section id="train" class="alt">
+<p class="eyebrow">Training the skills</p>
+<h2>Train where the truth is known: synthetic worlds</h2>
+<div class="cards3">
+<div class="card">
+<p class="card-label">Ground-truth simulators</p>
+<p class="card-text">Generate experiment logs with known effects, then add bundled changes, seed noise, leakage and selection.</p>
+<p class="card-note">Ask the model to attribute, flag what is unidentifiable, and propose the cheapest test.</p>
+</div>
+<div class="card">
+<p class="card-label">Budgeted experimentation</p>
+<p class="card-text">Each intervention costs compute. Reward is the true held-out gain of the final choice minus cost.</p>
+<p class="card-note">Baselines: grid search, one factor at a time, bandits.</p>
+</div>
+<div class="card">
+<p class="card-label">Transfer to real experiments</p>
+<p class="card-text">Small training-recipe or harness experiments, re-measured independently with many seeds.</p>
+<p class="card-note">Ground truth at moderate cost.</p>
+</div>
+</div>
+<p class="bottom-line">Grade the skill only against the truth or an independent re-measurement, never against the model’s own report.</p>
+</section>
+<section id="metrics">
+<p class="eyebrow">Measuring it in a live loop</p>
+<h2>Two numbers say whether it works</h2>
+<div class="cards">
+<div class="card">
+<p class="card-label">Held-out gap</p>
+<p class="formula">claimed gain<br>− independently re-measured gain</p>
+<p class="card-text">How much the loop fools itself. It should shrink toward zero.</p>
+</div>
+<div class="card">
+<p class="card-label">False discovery rate</p>
+<p class="formula"># accepted changes that are not real<br>÷ # accepted changes</p>
+<p class="card-text">How much of what the loop keeps is noise. It should stay at the target you set.</p>
+</div>
+</div>
+<p class="bottom-line">The claim to test: at the same compute, the improvements the loop accepts are more real, not just more numerous.</p>
+<p class="small">Risks: the skill itself can be hacked, so grade it against the truth · small-scale evidence transfers poorly to training runs · some questions stay open, and “unknown” is a valid answer</p>
+</section>
+<section id="takeaway" class="dark statement">
+<p class="eyebrow">Takeaway</p>
+<h2>A self-improving model needs a scientist’s causal skills, not just better proposals.</h2>
+<p class="lede">Read the history skeptically, know what it cannot tell you, buy the missing answers with the cheapest experiment, and accept changes at a calibrated error rate.</p>
+<p class="small">Benjamini &amp; Hochberg 1995 · Javanmard &amp; Montanari 2018 · Dudík, Langford &amp; Li 2011 · Li, Chu, Langford &amp; Wang 2011 · Athey et al. 2019 · Box, Hunter &amp; Hunter 2005</p>
+</section>
+</div></div>
+<div id="bar">
+  <a href="/posts/2026/11/causal-thinking-for-self-improving-agents/">← Read the full post</a>
+  <span><button id="prev" aria-label="Previous slide">‹</button> <span id="count"></span> <button id="next" aria-label="Next slide">›</button> <button id="fs" aria-label="Full screen">⛶</button></span>
+</div>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('#deck > section')];
+  const deck = document.getElementById('deck');
+  let i = 0;
+  const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); deck.style.transform = `scale(${s})`; };
+  const show = (n, push = true) => {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    document.getElementById('count').textContent = `${i + 1} / ${slides.length}`;
+    document.getElementById('prog').style.width = `${100 * (i + 1) / slides.length}%`;
+    if (push) history.replaceState(null, '', '#' + (i + 1));
+  };
+  addEventListener('resize', fit); fit();
+  addEventListener('keydown', e => {
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    else if (e.key === 'Home') show(0); else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f') document.documentElement.requestFullscreen?.();
+  });
+  document.getElementById('stage').addEventListener('click', e => show(i + (e.clientX > innerWidth / 3 ? 1 : -1)));
+  document.getElementById('prev').onclick = () => show(i - 1);
+  document.getElementById('next').onclick = () => show(i + 1);
+  document.getElementById('fs').onclick = () => document.documentElement.requestFullscreen?.();
+  let x0 = null;
+  addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+  addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
+  addEventListener('hashchange', () => show((parseInt(location.hash.slice(1)) || 1) - 1, false));
+  show((parseInt(location.hash.slice(1)) || 1) - 1, false);
+})();
+</script>
+</body>
+</html>

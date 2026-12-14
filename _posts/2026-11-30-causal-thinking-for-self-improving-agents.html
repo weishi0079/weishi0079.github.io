@@ -2,6 +2,7 @@
 title: 'Causal Thinking for Self-Improving Agents'
 date: 2026-11-30
 permalink: /posts/2026/11/causal-thinking-for-self-improving-agents/
+slides: /files/slides/causal-thinking-for-self-improving-agents.html
 tags:
   - causal inference
   - reinforcement learning
@@ -52,6 +53,8 @@ excerpt: "A self-improvement loop is a model running experiments on itself, and 
 </style>
 <div class="xp">
 <p class="meta">Fourth in a series, after <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a>, <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">On Long-Horizon Problems, a Small Intervention Budget Can Replace a Much More Complex Model</a> and <a href="/posts/2026/11/causal-representation-ideas-in-llm-training/">Causal Representation Learning, Hiding in LLM Training</a> · Wei Shi · Nov 2026</p>
+
+<p style="margin:0 0 12px"><b>Slides:</b> a 12-slide talk version of this post is <a href="/files/slides/causal-thinking-for-self-improving-agents.html">here</a>.</p>
 
 <div class="tldr"><b>TL;DR.</b> A self-improvement loop is a model running experiments on itself. Proposing changes is no longer the hard part; telling which ones actually worked is. That takes four skills a good scientist has: <b>reading the experiment history causally</b>, <b>knowing what the history cannot answer</b>, <b>buying the missing answer with the cheapest intervention</b>, and <b>accepting changes with a calibrated error rate</b>. The evidence for all four comes from three places that differ in how cheaply you can intervene: real-world deployment, proxy evaluations, and synthetic worlds. Synthetic worlds, where every true effect is known, are where these skills can be trained and graded.</div>
 
