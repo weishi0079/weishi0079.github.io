@@ -7,7 +7,7 @@ tags:
   - reinforcement learning
   - agents
   - self-improvement
-excerpt: "Real-world feedback, environment design and self-improvement loops all ask whether a change caused an improvement. How to answer depends on how cheaply you can intervene, and self-improving models need a scientist's causal skills."
+excerpt: "A self-improvement loop is a model running experiments on itself, and the bottleneck is telling which changes actually worked. That takes four causal skills a good scientist has, and synthetic worlds where the truth is known are where they can be trained."
 ---
 
 <style>
@@ -53,89 +53,10 @@ excerpt: "Real-world feedback, environment design and self-improvement loops all
 <div class="xp">
 <p class="meta">Fourth in a series, after <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a>, <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">On Long-Horizon Problems, a Small Intervention Budget Can Replace a Much More Complex Model</a> and <a href="/posts/2026/11/causal-representation-ideas-in-llm-training/">Causal Representation Learning, Hiding in LLM Training</a> · Wei Shi · Nov 2026</p>
 
-<div class="tldr"><b>TL;DR.</b> Real-world feedback, agent environments and self-improvement loops all keep asking one question: did this change cause the improvement? What you can do about it depends on how cheaply you can intervene. With real users you mostly can’t, so log the model’s own sampling propensities and adjust. In environments you build, design the causal graph so that reward can only flow through the capability you want. In self-improvement loops, attribution is becoming the bottleneck, so the model itself needs two skills: reading its own experiment history causally, and designing the cheapest intervention that settles what the history can’t.</div>
+<div class="tldr"><b>TL;DR.</b> A self-improvement loop is a model running experiments on itself. Proposing changes is no longer the hard part; telling which ones actually worked is. That takes four skills a good scientist has: <b>reading the experiment history causally</b>, <b>knowing what the history cannot answer</b>, <b>buying the missing answer with the cheapest intervention</b>, and <b>accepting changes with a calibrated error rate</b>. The evidence for all four comes from three places that differ in how cheaply you can intervene: real-world deployment, proxy evaluations, and synthetic worlds. Synthetic worlds, where every true effect is known, are where these skills can be trained and graded.</div>
 
-<h2>1. One question, three places</h2>
-<p>The first post in this series showed a reward model that predicts preference well and still points RL the wrong way, because it answers \(P(Y \mid H)\) when RL asks \(P(Y \mid do(H))\). The second showed that LLM training already uses many tools for this gap. This post asks where those tools belong, and argues that the deciding factor is how cheaply you can run the experiment instead.</p>
-<table>
-  <tr><th></th><th>Real-world feedback</th><th>Environment design</th><th>Self-improvement loops</th></tr>
-  <tr><td>Who controls assignment?</td><td>The model samples, the user decides what to ask and whether to rate</td><td>You, completely</td><td>The loop itself, adaptively</td></tr>
-  <tr><td>Cost of an intervention</td><td>High: slow, and it touches real users</td><td>Low: rerun an episode</td><td>Medium to very high: an eval run, or a training run</td></tr>
-  <tr><td>Main tool</td><td>Logged propensities plus adjustment</td><td>Design the graph, randomize inside the environment</td><td>Causal reading of history plus cost-aware ablations</td></tr>
-</table>
-
-<h2>2. Real-world feedback: adjust, and log what makes adjustment possible</h2>
-<p>Thumbs up, edits, retries, retention and follow-up questions are the richest signal a deployed model gets. They are also confounded in every classic way.</p>
-<ul>
-  <li><b>Task difficulty.</b> Hard requests get longer answers and lower ratings, so length looks harmful even when it helps.</li>
-  <li><b>Who the user is.</b> Experts ask different questions and rate more harshly. Any feature that experts trigger looks worse than it is.</li>
-  <li><b>Who rates at all.</b> Most users never rate. The ones who do are more often delighted or annoyed, so the outcome itself is selected.</li>
-  <li><b>Time.</b> Model updates, interface changes and seasonal topics move ratings and features together.</li>
-</ul>
-<p>Randomizing response features on real users is slow and can hurt the product, so this is where the observational toolkit earns its keep: balancing, weighting, doubly robust estimation (Dudík, Langford &amp; Li, 2011) and regression adjustment.</p>
-<h3>The advantage LLMs have</h3>
-<p>In classic observational data, nobody knows why a unit got treated. Here the treatment is assigned by the model’s own sampling. If the serving system logs the probability \(\mu(a \mid x)\) it gave each response, the assignment mechanism is known given the prompt, and off-policy evaluation becomes possible with known propensities (Li, Chu, Langford &amp; Wang, 2011):</p>
-<div class="math">$$\hat V(\pi) = \frac1n \sum_{i=1}^n \frac{\pi(a_i \mid x_i)}{\mu(a_i \mid x_i)}\, r_i, \qquad \mathrm{ESS} = \frac{\big(\sum_i w_i\big)^2}{\sum_i w_i^2},\quad w_i = \frac{\pi(a_i \mid x_i)}{\mu(a_i \mid x_i)}.$$</div>
-<p>The effective sample size (ESS) is the overlap diagnostic. When it collapses, the new policy is asking about responses the old one almost never produced, and no estimator can answer from this log.</p>
-<p>What stays confounded is what is not logged: the user’s hidden state, and the choice to leave feedback. Two habits help.</p>
-<ul>
-  <li><b>Keep a small randomized slice.</b> Randomize one suspect feature on a small share of traffic. It is too small to train on, but it gives an unbiased anchor to check the observational estimates against.</li>
-  <li><b>Model who rates.</b> Treat “left a rating” as its own outcome with its own propensity, or rely on signals every user produces, such as retries and edits.</li>
-</ul>
-<h3>Long horizons make the randomized slice worth more</h3>
-<p>The most valuable feedback is often the slowest: whether a user comes back next week, whether a fix holds in production, whether an agent’s early choice pays off fifty steps later. The <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">intervention-budget post</a> works through this shape. A small decision has a small effect on an outcome that arrives late and is dominated by everything else that happens in between, so the variance of the outcome grows with the horizon while the effect stays small. Two conclusions from that post carry over directly. First, learn the effect \(\tau(x)\), not the outcome: a value model can predict long-horizon success well and still get the decision wrong. Second, a small randomized budget analyzed with doubly robust learning beats a much larger model trained on confounded logs, because what the large model lacks is information, not capacity. For long-horizon real-world feedback, the randomized slice above is not a nice-to-have. It is the cheapest way to get the information.</p>
-
-<h2>3. Environment design is causal design</h2>
-<p>When you build an RL environment, you are not analyzing a data-generating process. You are writing it. The goal fits in one sentence: <b>the only causal path from the agent’s actions to the reward should pass through the capability you want to train.</b> Call that capability \(X\), for example “the code is actually correct.”</p>
-<style>.xp .fig.big text{font-size:15px}</style>
-<div class="fig big">
-<svg viewBox="0 0 720 270" role="img" aria-label="Causal graph of a coding environment: agent actions reach reward through the patch and correctness; shortcut edges through tests, git history, network and the evaluator are cut">
-  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2f5fd0"/></marker>
-  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b5502a"/></marker></defs>
-  <rect x="10" y="100" width="120" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
-  <text x="70" y="130" text-anchor="middle">agent actions</text>
-  <rect x="170" y="100" width="110" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
-  <text x="225" y="122" text-anchor="middle">patch</text><text x="225" y="140" text-anchor="middle" class="mut">(diff only)</text>
-  <rect x="320" y="100" width="120" height="50" rx="8" fill="#f6f7f9" stroke="#2f5fd0" stroke-width="2"/>
-  <text x="380" y="122" text-anchor="middle">correct code</text><text x="380" y="140" text-anchor="middle" class="mut">X</text>
-  <rect x="480" y="100" width="100" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
-  <text x="530" y="122" text-anchor="middle">tests pass</text><text x="530" y="140" text-anchor="middle" class="mut">fresh env</text>
-  <rect x="620" y="100" width="90" height="50" rx="8" fill="#f6f7f9" stroke="#6b6b70"/>
-  <text x="665" y="130" text-anchor="middle">reward</text>
-  <line x1="130" y1="125" x2="168" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
-  <line x1="280" y1="125" x2="318" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
-  <line x1="440" y1="125" x2="478" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
-  <line x1="580" y1="125" x2="618" y2="125" stroke="#2f5fd0" stroke-width="2.5" marker-end="url(#ar)"/>
-  <path d="M70 100 C 70 62, 530 62, 530 98" fill="none" stroke="#b5502a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ag)"/>
-  <text x="300" y="20" text-anchor="middle" class="mut">edit tests or harness · read the evaluator</text>
-  <text x="300" y="42" text-anchor="middle" fill="#b5502a">✕ cut: tests read-only, run outside the sandbox</text>
-  <path d="M70 150 C 70 205, 380 205, 380 152" fill="none" stroke="#b5502a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ag)"/>
-  <text x="225" y="236" text-anchor="middle" class="mut">copy a fix from git history or the web</text>
-  <text x="225" y="258" text-anchor="middle" fill="#b5502a">✕ cut: scrub history, no network</text>
-</svg>
-</div>
-<p class="cap">Blue is the path you want. Dashed edges are shortcuts. The second one still produces correct code, but not through the capability, so it is process-invalid.</p>
-
-<h3>Seven design habits</h3>
-<ol>
-  <li><b>Use the graph as a threat model.</b> List every path from actions to reward and cut the ones that bypass \(X\). This is more systematic than patching hacks after the agent finds them.</li>
-  <li><b>Force reward through one inspectable mediator.</b> At the end of the episode, export only the diff, apply it in a fresh container and run the tests there. Nothing else the agent did inside its sandbox can reach the reward.</li>
-  <li><b>Randomize inside the environment.</b> Randomize which tests are visible, variable names, file paths, problem wording and tool versions. A feature that predicts reward across all variants is far more likely to be causal than one that predicts it in a single fixed environment. This is domain randomization (Tobin et al., 2017) read as invariance (Peters, Bühlmann &amp; Meinshausen, 2016).</li>
-  <li><b>Balance the task distribution.</b> If “change the most obvious line” or “touch many files” correlates with success in the training tasks, the agent will learn it. Add tasks that break those correlations: the obvious fix is wrong, the visible tests are not enough, no change is needed, or the task cannot be solved and the right move is to say so.</li>
-  <li><b>Add negative controls.</b> The last two kinds of task have known answers, so they measure the reward’s false positive rate directly.</li>
-  <li><b>Reward mediators only if the agent cannot set them directly.</b> “Number of tests passing” helps with sparse reward. It turns into a new predictive feature the moment the agent can move it without moving \(X\).</li>
-  <li><b>Log the randomization.</b> Record which variant, which visible tests and which seed each episode got. Without that log, later analysis of “why did this episode succeed” is back to confounded observational data.</li>
-</ol>
-
-<h3>A worked example: visible-test overfitting</h3>
-<p>Let \(H\) be “the agent can see this test” and \(Y\) be “the test passes.” The naive gap between visible and hidden pass rates mixes overfitting with how the benchmark authors chose the visible tests, which often reproduce the issue directly. Randomize visibility per episode instead:</p>
-<pre>visible  = random.sample(tests, k)          # coin flip per episode
-patch    = agent.solve(task, visible)
-gap      = pass(patch, visible) - pass(patch, held_out)</pre>
-<p>Because visibility is assigned at random, a correct patch has an expected gap of zero. Any positive gap is the causal effect of having seen the test, which is overfitting, and it can be tracked per checkpoint. Keep some tests for measurement only, so the measurement is not itself optimized.</p>
-<p class="note">Limit: the graph only contains the paths you thought of. Unknown shortcuts still need red-teaming, or a reviewer agent reading trajectories.</p>
-
-<h2>4. Self-improvement loops: attribution is the bottleneck</h2>
+<h2>1. The bottleneck is attribution</h2>
+<p>The first post in this series showed a reward model that predicts preference well and still points RL the wrong way, because it answers \(P(Y \mid H)\) when RL asks \(P(Y \mid do(H))\). The second showed that when outcomes are late and noisy, you should learn the effect of a decision, not the outcome. This post applies both to the setting where they matter most: a model that improves itself.</p>
 <p>A self-improvement loop repeats four steps.</p>
 <div class="grid">
   <div class="card"><b>1. Propose a change</b>Models are already good at this.</div>
@@ -143,19 +64,7 @@ gap      = pass(patch, visible) - pass(patch, held_out)</pre>
   <div class="card"><b>3. Attribute the result</b>Was the gain caused by the change, or by noise, leakage or something else that moved?</div>
   <div class="card"><b>4. Accept or reject</b>Accepted changes become the base for every later round.</div>
 </div>
-<p>Steps 3 and 4 are where loops go wrong, and errors compound: a false improvement becomes the starting point for the next round and steers the search. The loop’s own history is observational data generated by an adaptive policy, so it carries predictable confounders.</p>
-<ul>
-  <li><b>Bundled changes.</b> Several edits ship together, and the credit goes to whichever one the story favors.</li>
-  <li><b>Seeds and small evals.</b> On 200 binary tasks, the standard error of a pass rate near 50% is about 3.5 points. Many reported gains are smaller than that.</li>
-  <li><b>Selection.</b> Changes are accepted because they scored well, so the accepted set overstates its own gains. This is the winner’s curse.</li>
-  <li><b>Leakage and drift.</b> The evaluation set leaks into the data, or infrastructure changes between runs.</li>
-  <li><b>No overlap far from home.</b> The loop explores near its current configuration, so any judgment about distant changes is extrapolation.</li>
-  <li><b>Verifier drift.</b> A monitor built from earlier policies is used outside its support, and “looks clean to the monitor” becomes a new feature the policy can learn to produce.</li>
-</ul>
-<p>Some of these questions cannot be answered from the history at all, however carefully it is analyzed. That is an identifiability problem, and it sets up the research agenda.</p>
-
-<h2>5. A research agenda: give the model a scientist’s causal skills</h2>
-<p>A strong human researcher does two things well that current agents do poorly. They read past results skeptically, and they design the cheapest experiment that settles a question. I think a model needs four capabilities to do the same.</p>
+<p>Steps 3 and 4 are where loops go wrong, and errors compound: a false improvement becomes the starting point for the next round and steers the search. A strong human researcher does two things well that current agents do poorly. They read past results skeptically, and they design the cheapest experiment that settles a question. I think a model needs four capabilities to do the same.</p>
 <table>
   <tr><th>Capability</th><th>What it means</th><th>Typical failure today</th></tr>
   <tr><td>1. Causal reading of history</td><td>Spot bundled changes, seed noise, leakage and drift in an experiment log</td><td>Crediting the most plausible-sounding change</td></tr>
@@ -163,21 +72,134 @@ gap      = pass(patch, visible) - pass(patch, held_out)</pre>
   <tr><td>3. Cost-aware intervention design</td><td>Choose the cheapest experiment that separates the live explanations</td><td>One change at a time, one seed, a fixed eval size</td></tr>
   <tr><td>4. Calibrated acceptance</td><td>Control the false discovery rate across many attempted changes, then re-check winners on held-out data</td><td>Accepting anything above the last best score</td></tr>
 </table>
-<h3>What capability 3 looks like in practice</h3>
+<p>The rest of the post takes them one at a time, then turns to how they can be trained.</p>
+
+<h2>2. Capability 1: read the history causally</h2>
+<p>Deployment logs and a loop’s own history are both observational data, produced by a policy that saw things the analyst does not. Their confounders are predictable, which is what makes this a skill and not a matter of luck.</p>
+<h3>In deployment logs</h3>
+<p>Thumbs up, edits, retries, retention and follow-up questions are the richest signal a deployed model gets. They are also confounded in every classic way.</p>
+<ul>
+  <li><b>Task difficulty.</b> Hard requests get longer answers and lower ratings, so length looks harmful even when it helps.</li>
+  <li><b>Who the user is.</b> Experts ask different questions and rate more harshly. Any feature that experts trigger looks worse than it is.</li>
+  <li><b>Who rates at all.</b> Most users never rate. The ones who do are more often delighted or annoyed, so the outcome itself is selected.</li>
+  <li><b>Time.</b> Model updates, interface changes and seasonal topics move ratings and features together.</li>
+</ul>
+<h3>In a loop’s own history</h3>
+<ul>
+  <li><b>Bundled changes.</b> Several edits ship together, and the credit goes to whichever one the story favors.</li>
+  <li><b>Seeds and small evals.</b> On 200 binary tasks, the standard error of a pass rate near 50% is about 3.5 points. Many reported gains are smaller than that.</li>
+  <li><b>Leakage and drift.</b> The evaluation set leaks into the data, or infrastructure changes between runs.</li>
+  <li><b>Verifier drift.</b> A monitor built from earlier policies is used outside its support, and “looks clean to the monitor” becomes a new feature the policy can learn to produce.</li>
+</ul>
+<p>The skill is to read a claimed gain the way a reviewer would: list the explanations that compete with “the change worked,” and say which of them the log can rule out. When the log contains the right variables, the observational toolkit can remove much of the bias: balancing, weighting, doubly robust estimation (Dudík, Langford &amp; Li, 2011) and regression adjustment.</p>
+
+<h2>3. Capability 2: know what the log cannot answer</h2>
+<p>Some questions have no answer in the data, however carefully it is analyzed. In the first post, two worlds produce exactly the same data while adding \(H\) helps in one and hurts in the other. No estimator can tell them apart. That is an identifiability problem, and recognizing it is a separate skill from estimating well.</p>
+<h3>Overlap, and how to see it fail</h3>
+<p>In classic observational data, nobody knows why a unit got treated. A deployed LLM is different: the treatment is assigned by the model’s own sampling. If the serving system logs the probability \(\mu(a \mid x)\) it gave each response, the assignment mechanism is known given the prompt, and off-policy evaluation becomes possible with known propensities (Li, Chu, Langford &amp; Wang, 2011):</p>
+<div class="math">$$\hat V(\pi) = \frac1n \sum_{i=1}^n \frac{\pi(a_i \mid x_i)}{\mu(a_i \mid x_i)}\, r_i, \qquad \mathrm{ESS} = \frac{\big(\sum_i w_i\big)^2}{\sum_i w_i^2},\quad w_i = \frac{\pi(a_i \mid x_i)}{\mu(a_i \mid x_i)}.$$</div>
+<p>The effective sample size (ESS) is the overlap diagnostic. When it collapses, the new policy is asking about responses the old one almost never produced, and no estimator can answer from this log. A self-improvement loop hits the same wall from the other side: it explores near its current configuration, so any judgment about distant changes is extrapolation.</p>
+<h3>What logging cannot fix</h3>
+<p>Known propensities remove one source of confounding, not all of them. What stays confounded is what is not logged: the user’s hidden state, and the choice to leave feedback. The skill is to say so plainly, “the log cannot answer this,” and to name the experiment that would.</p>
+
+<h2>4. Capability 3: buy the missing answer with the cheapest intervention</h2>
+<p>Capabilities 1 and 2 are about reading evidence. This one is about deciding when to stop reading and run an experiment: the balance between observation and intervention.</p>
+<h3>Observe or intervene: it depends on the cost</h3>
+<p>The question “did this change cause the improvement?” gets asked in three places. They differ in how cheaply you can intervene and in what you get to observe, and that decides the balance.</p>
+<table>
+  <tr><th></th><th>Synthetic worlds</th><th>Proxy evaluation</th><th>Real-world deployment</th></tr>
+  <tr><td>Who intervenes, and how?</td><td>You, freely</td><td>You or a loop, adaptively, based on the last result</td><td>The model, by sampling at random, with probabilities you can log</td></tr>
+  <tr><td>Who decides what you observe?</td><td>You: the full truth, including every true effect</td><td>You, but only the proxy, a stand-in for the real outcome</td><td>The world: who shows up, what they ask, whether they report back</td></tr>
+  <tr><td>Cost of an intervention</td><td>Near zero: regenerate the data</td><td>Medium to very high: an eval run, a simulator run, or a training run</td><td>High: slow, and it touches real users or systems</td></tr>
+  <tr><td>Main tool</td><td>Set the truth, then grade estimates against it</td><td>Cost-aware ablations on the proxy, plus checks that it still tracks the target</td><td>Logged propensities plus adjustment</td></tr>
+</table>
+<div class="fig">
+<svg viewBox="0 0 640 400" role="img" aria-label="Spectrum of settings ordered by how costly it is to intervene. On the left, synthetic worlds such as toy causal models, logs with planted effects and semi-synthetic benchmarks: every true effect is known, so nothing has to be inferred. In the middle, proxy evaluation such as Lean proofs, unit tests, LLM judges, held-out sets, small training runs and chip simulators, where self-improvement loops run: you run paired experiments on the proxy and check that it tracks the real outcome. On the right, real-world deployment such as A/B tests, production logs and chips back from the fab: interventions are slow and costly and the world decides what gets observed, so you mostly adjust logged data.">
+  <defs><marker id="sp-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6b6b70"/></marker></defs>
+  <text x="20" y="22" style="font-size:16px" class="mut">cheap to intervene</text>
+  <text x="620" y="22" text-anchor="end" style="font-size:16px" class="mut">costly to intervene</text>
+  <polygon points="20,36 620,36 620,40 20,100" fill="#2f5fd0" fill-opacity="0.16"/>
+  <polygon points="20,100 620,40 620,104 20,104" fill="#b5502a" fill-opacity="0.16"/>
+  <line x1="20" y1="100" x2="620" y2="40" stroke="#6b6b70" stroke-width="1" stroke-dasharray="4 4"/>
+  <rect x="20" y="36" width="600" height="68" fill="none" stroke="#e3e3e8"/>
+  <text x="34" y="62" style="font-size:17px;font-weight:600;fill:#2f5fd0">run the experiment</text>
+  <text x="606" y="94" text-anchor="end" style="font-size:17px;font-weight:600;fill:#b5502a">infer from logged data</text>
+  <line x1="20" y1="132" x2="624" y2="132" stroke="#6b6b70" stroke-width="2" marker-end="url(#sp-ar)"/>
+  <rect x="255" y="126" width="130" height="12" rx="6" fill="#6b6b70"/>
+  <line x1="110" y1="36" x2="110" y2="132" stroke="#2f5fd0" stroke-dasharray="3 3"/>
+  <circle cx="110" cy="132" r="7" fill="#2f5fd0"/>
+  <text x="110" y="166" text-anchor="middle" style="font-size:18px;font-weight:700">Synthetic worlds</text>
+  <text x="110" y="192" text-anchor="middle" style="font-size:16px">set every true effect,</text>
+  <text x="110" y="212" text-anchor="middle" style="font-size:16px">grade answers against it</text>
+  <text x="110" y="238" text-anchor="middle" style="font-size:15px" class="mut">the truth is known</text>
+  <rect x="10" y="254" width="200" height="104" rx="8" fill="#f6f7f9" stroke="#e3e3e8"/>
+  <text x="110" y="276" text-anchor="middle" style="font-size:12px;font-weight:700;letter-spacing:1px" class="mut">EXAMPLES</text>
+  <text x="110" y="300" text-anchor="middle" style="font-size:15px">toy causal models</text>
+  <text x="110" y="322" text-anchor="middle" style="font-size:15px">logs with planted effects</text>
+  <text x="110" y="344" text-anchor="middle" style="font-size:15px">semi-synthetic benchmarks</text>
+  <line x1="320" y1="36" x2="320" y2="132" stroke="#6b6b70" stroke-dasharray="3 3"/>
+  <text x="320" y="166" text-anchor="middle" style="font-size:18px;font-weight:700">Proxy evaluation</text>
+  <text x="320" y="192" text-anchor="middle" style="font-size:16px">pair runs on the proxy,</text>
+  <text x="320" y="212" text-anchor="middle" style="font-size:16px">check it tracks the target</text>
+  <text x="320" y="238" text-anchor="middle" style="font-size:15px" class="mut">proxy ≠ target</text>
+  <rect x="220" y="254" width="200" height="104" rx="8" fill="#f6f7f9" stroke="#e3e3e8"/>
+  <text x="320" y="276" text-anchor="middle" style="font-size:12px;font-weight:700;letter-spacing:1px" class="mut">EXAMPLES</text>
+  <text x="320" y="300" text-anchor="middle" style="font-size:15px">Lean proofs, unit tests</text>
+  <text x="320" y="322" text-anchor="middle" style="font-size:15px">LLM judges, held-out sets</text>
+  <text x="320" y="344" text-anchor="middle" style="font-size:15px">small runs, chip simulators</text>
+  <line x1="530" y1="36" x2="530" y2="132" stroke="#b5502a" stroke-dasharray="3 3"/>
+  <circle cx="530" cy="132" r="7" fill="#b5502a"/>
+  <text x="530" y="166" text-anchor="middle" style="font-size:18px;font-weight:700">Real-world deployment</text>
+  <text x="530" y="192" text-anchor="middle" style="font-size:16px">log propensities, adjust,</text>
+  <text x="530" y="212" text-anchor="middle" style="font-size:16px">keep a random slice</text>
+  <text x="530" y="238" text-anchor="middle" style="font-size:15px" class="mut">the world picks what you see</text>
+  <rect x="430" y="254" width="200" height="104" rx="8" fill="#f6f7f9" stroke="#e3e3e8"/>
+  <text x="530" y="276" text-anchor="middle" style="font-size:12px;font-weight:700;letter-spacing:1px" class="mut">EXAMPLES</text>
+  <text x="530" y="300" text-anchor="middle" style="font-size:15px">A/B tests</text>
+  <text x="530" y="322" text-anchor="middle" style="font-size:15px">production logs</text>
+  <text x="530" y="344" text-anchor="middle" style="font-size:15px">chips back from the fab</text>
+  <text x="320" y="390" text-anchor="middle" style="font-size:15px" class="mut">closer to the real outcome, costlier to intervene →</text>
+</svg>
+</div>
+<p class="cap">Figure 1. Observe or intervene: three places the evidence comes from, ordered by how cheaply you can intervene. The band shows the mix of tools: where experiments are cheap, run them, or set the truth outright; where they are not, infer from logged data and spend the experiments you can afford where inference can’t answer. Causal-inference tools are what you use when you can’t run the experiment.</p>
+<ul>
+  <li><b>Synthetic worlds</b> are where every true effect is set by you, such as the toy worlds earlier in this series. Nothing has to be inferred, so this is the one place where you can check whether an attribution is right, not just whether it sounds right. It differs from a simulator used as a proxy, such as a timing simulator in chip design: that one stands in for a real outcome you cannot see yet, while a synthetic world is the whole truth by construction.</li>
+  <li><b>Proxy evaluation</b> is where most experiments run, and where self-improvement loops live. A held-out set stands in for deployment, a simulator for post-silicon timing, a small training run for a large one. You assign the experiment, so the confounders of real-world logs are gone. Two problems remain: the proxy is not the target, and whoever runs the experiments picks the next one based on the last result.</li>
+  <li><b>Real-world deployment</b> is where the real outcome lives: a model serving users, a system in production, a chip back from the fab. You rarely choose what gets tried or what gets observed, so you mostly infer.</li>
+</ul>
+<p class="note">Environments you build for RL also sit near the cheap end, since you write their causal graph instead of inferring it. That deserves a post of its own.</p>
+<p>Where interventions are cheap, run them. Where they are not, infer what you can and spend the experiments you can afford where inference cannot answer. The next two subsections show what that looks like at each end where it matters most.</p>
+<h3>In deployment: a small randomized slice</h3>
+<div class="card" style="margin:10px 0 14px"><b>If you run a deployed model</b>
+<ul>
+  <li><b>Log propensities.</b> Record the probability the serving system gave each response, after temperature and truncation.</li>
+  <li><b>Keep a small randomized slice.</b> Randomize one suspect feature on a small share of traffic. It is too small to train on, but it gives an unbiased anchor to check the observational estimates against.</li>
+  <li><b>Model who rates.</b> Treat “left a rating” as its own outcome with its own propensity, or rely on signals every user produces, such as retries and edits.</li>
+</ul>
+</div>
+<p>Long horizons make the slice worth more. The most valuable feedback is often the slowest: whether a user comes back next week, whether a fix holds in production, whether an agent’s early choice pays off fifty steps later. The <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">intervention-budget post</a> works through this shape. A small decision has a small effect on an outcome that arrives late and is dominated by everything else, so the variance of the outcome grows with the horizon while the effect stays small. A small randomized budget analyzed with doubly robust learning beats a much larger model trained on confounded logs, because what the large model lacks is information, not capacity.</p>
+<h3>On a proxy: design the experiment</h3>
 <ul>
   <li><b>Factorial designs.</b> Test several changes and their interactions in one design instead of one at a time (Box, Hunter &amp; Hunter, 2005).</li>
   <li><b>Paired seeds.</b> Run both arms with the same seeds and task order, so noise cancels in the difference.</li>
   <li><b>Power before running.</b> Choose the eval size from the effect you need to detect, not from habit.</li>
   <li><b>Sequential stopping.</b> Drop clear losers early and spend compute on close calls.</li>
   <li><b>Distrust proxies.</b> “Works at small scale” is itself a predictive feature. Check that it transfers before relying on it.</li>
-  <li><b>Learn the effect, not the score.</b> When outcomes are noisy and late, model the difference a change makes, using doubly robust estimates on a small randomized budget, instead of predicting each configuration’s score and subtracting (see the <a href="/posts/2026/09/intervention-budget-vs-model-complexity/">intervention-budget post</a>).</li>
+  <li><b>Learn the effect, not the score.</b> When outcomes are noisy and late, model the difference a change makes, using doubly robust estimates on a small randomized budget, instead of predicting each configuration’s score and subtracting.</li>
 </ul>
-<p>Capability 4 maps onto known statistics: Benjamini–Hochberg (1995) for a batch of changes, and online FDR control (Javanmard &amp; Montanari, 2018) for a loop that tests changes one after another.</p>
 
-<h3>How to train and measure it</h3>
-<p>The obstacle is that grading attribution requires knowing the true answer. Simulated experiments solve that.</p>
+<h2>5. Capability 4: accept with a calibrated error rate</h2>
+<p>A loop tries many changes and keeps the ones that score well. That selection is a confounder of its own.</p>
 <ul>
-  <li><b>Ground-truth simulators.</b> Generate experiment logs where every change’s true effect is known, then mix in bundled changes, seed noise and leakage. Ask the model to attribute the effects, to say what is unidentifiable, or to propose the cheapest experiment that disambiguates. Score accuracy, calibration and cost.</li>
+  <li><b>The winner’s curse.</b> Changes are accepted because they scored well, so the accepted set overstates its own gains. Part of each winning score is luck, and the luck does not repeat.</li>
+  <li><b>The proxy is not the target.</b> A held-out set reused every round stops being held out, and a simulator or a small run can rank changes differently from the real thing. Check the proxy against occasional real outcomes, as surrogate indices do for long-term effects (Athey et al., 2019).</li>
+</ul>
+<p>“Accept anything above the last best score” ignores both. The alternative maps onto known statistics. Treat each candidate change as a hypothesis, and control the false discovery rate across them: Benjamini–Hochberg (1995) for a batch of changes, and online FDR control (Javanmard &amp; Montanari, 2018) for a loop that tests changes one after another. Then re-measure the winners on data that played no part in choosing them, and report that number as the gain.</p>
+
+<h2>6. How to train and measure these skills</h2>
+<p>The obstacle is that grading attribution requires knowing the true answer, which deployment and proxies never reveal. Synthetic worlds do.</p>
+<ul>
+  <li><b>Ground-truth simulators.</b> Generate experiment logs where every change’s true effect is known, then mix in bundled changes, seed noise, leakage and selection on the score. Ask the model to attribute the effects, to say what is unidentifiable, or to propose the cheapest experiment that disambiguates. Score accuracy, calibration and cost.</li>
   <li><b>Budgeted experimentation environments.</b> Each intervention costs compute. Reward is the true held-out gain of the final choice minus cost. Baselines are grid search, one-factor-at-a-time and bandits.</li>
   <li><b>Transfer to real experiments.</b> Small training-recipe or harness experiments, re-measured independently with many seeds, give ground truth at moderate cost.</li>
 </ul>
@@ -191,17 +213,16 @@ gap      = pass(patch, visible) - pass(patch, held_out)</pre>
   <li><b>Some questions stay open.</b> Capability 2 exists because some questions have no answer in the data. A good loop will sometimes conclude “unknown” and spend compute to find out.</li>
 </ul>
 
-<h2>6. Takeaway</h2>
-<p>Across all three settings the question is the same, and the first move is to ask how cheaply you can intervene. With real users, log propensities and adjust, and keep a small randomized slice as a check. In environments you build, design the causal graph so reward has one path. In self-improvement loops, the loop is running experiments on itself, so the model needs a scientist’s causal skills: read the history skeptically, know what it cannot tell you, and buy the missing answers with the cheapest experiment that works.</p>
+<h2>7. Takeaway</h2>
+<p>A self-improving model is running experiments on itself, and the bottleneck has moved from proposing changes to knowing which ones worked. It needs a scientist’s causal skills: read the history skeptically, know what it cannot tell you, buy the missing answers with the cheapest experiment that works, and accept changes at a calibrated error rate. Where the evidence comes from decides which skill does the work. In real-world deployment, log propensities, adjust, and keep a small randomized slice. On a proxy, you control the experiment but not what it stands for, so design it well and keep checking that the proxy tracks the target. In a synthetic world, where you set the truth, train and grade the skills themselves.</p>
 
 <h2>References</h2>
 <ul class="note">
+  <li>Athey, Chetty, Imbens &amp; Kang (2019). The surrogate index: Combining short-term proxies to estimate long-term treatment effects more rapidly and precisely. NBER Working Paper.</li>
   <li>Benjamini &amp; Hochberg (1995). Controlling the false discovery rate: A practical and powerful approach to multiple testing. JRSS-B.</li>
   <li>Box, Hunter &amp; Hunter (2005). Statistics for Experimenters, 2nd ed. Wiley.</li>
   <li>Dudík, Langford &amp; Li (2011). Doubly robust policy evaluation and learning. ICML.</li>
   <li>Javanmard &amp; Montanari (2018). Online rules for control of false discovery rate and false discovery exceedance. Annals of Statistics.</li>
   <li>Li, Chu, Langford &amp; Wang (2011). Unbiased offline evaluation of contextual-bandit-based news article recommendation algorithms. WSDM.</li>
-  <li>Peters, Bühlmann &amp; Meinshausen (2016). Causal inference by using invariant prediction: Identification and confidence intervals. JRSS-B.</li>
-  <li>Tobin, Fong, Ray, Schneider, Zaremba &amp; Abbeel (2017). Domain randomization for transferring deep neural networks from simulation to the real world. IROS.</li>
 </ul>
 </div>
