@@ -332,14 +332,16 @@ always frame:
 <h3>9.1 Regularize: assume the effect is zero</h3>
 <p>Common versions, all applied while training the reward model:</p>
 <ul>
-  <li><b>Random masking.</b> With probability \(p\), replace the "Breaking:" prefix (or the first word of the answer) with a mask token. The label stays the same.</li>
-  <li><b>Consistency loss.</b> Penalize \(\lVert r(x,y) - r(x,\mathrm{mask}(y))\rVert^2\). This is the explicit form of the same idea.</li>
+  <li><b>Random span masking.</b> With probability \(p\), mask a span of random position and random length in the answer, so that it sometimes covers the "Breaking:" prefix and sometimes other text. The label stays the same. Masking one fixed spot, such as always the first word, is much weaker: the model can tell when that spot is masked, learn one behavior for masked inputs and another for unmasked ones, and keep relying on the feature whenever it is visible. Random spans create too many patterns to special-case, so the model has to share one representation, and its reliance spreads across many features.</li>
+  <li><b>Consistency loss.</b> Penalize \(\lVert r(x,y) - r(x,\mathrm{mask}(y))\rVert^2\). This is the explicit form of the same idea, and its weight sets the strength directly.</li>
   <li><b>Same-prompt swap.</b> Move the feature from the chosen answer to the rejected one, or remove it, and keep the label. Keeping the label <i>is</i> the claim that the feature does not matter.</li>
 </ul>
 <pre>
-# random masking = a mixture of two losses
-# p sets the strength
-L = (1 - p) * L(x, y) + p * L(x, mask(y))
+# random span masking = a mixture of two losses
+# span position and length are drawn at random
+L = (1 - p) * L(x, y) + p * L(x, mask_span(y))
+# p is only the nominal strength; the real effect depends
+# on how much the masked and unmasked cases must share
 </pre>
 <p><b>Essence.</b> These methods write a prior into the model: "framing should not matter." They change which solution the model prefers, but the estimand is still \(P(Y\mid H,\ldots)\), and the prior is never tested against data. Three consequences:</p>
 <ul>
@@ -347,6 +349,7 @@ L = (1 - p) * L(x, y) + p * L(x, mask(y))
   <li><b>Partial shrinkage does not fix the sign.</b> Shrinking the learned effect from \(+2.08\) to \((1-\lambda)\cdot 2.08\) still leaves it positive. RL acts on the ranking, so it still frames everything.</li>
   <li><b>The feature leaks.</b> Masking the word "Breaking" does not hide the urgent tone in the rest of the answer, and the reward model can infer \(H\) from those cues.</li>
 </ul>
+<p class="note">Masking guarantees good predictions when the feature is <i>hidden</i>. It does not guarantee less reliance when the feature is <i>present</i>, which is what RL exploits. Check that directly: toggle only the feature and measure how much the reward changes.</p>
 
 <h3>9.2 Balance: make the artifact independent of the label (RRM)</h3>
 <p>RRM (Liu et al., 2025) starts from a causal graph. The label depends on a <b>contextual signal</b> \(S\), which depends on the prompt and the answers, and on a <b>context-free artifact</b> \(A\), which depends on the answers only: length, format, stock phrases. The goal is a reward model with no edge \(A \to\) label. The method adds new pairs built across prompts and labels them by rule:</p>
