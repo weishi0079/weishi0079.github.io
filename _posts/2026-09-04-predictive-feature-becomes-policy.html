@@ -75,7 +75,7 @@ excerpt: "Longer, more agreeable, more formatted, more confident: four well-know
 
 <p style="margin:0 0 12px"><b>Slides:</b> a 12-slide talk version of this post is <a href="/files/slides/predictive-feature-becomes-policy.html">here</a>.</p>
 
-<div class="tldr"><b>TL;DR.</b> A reward model is trained to <b>predict</b>: "what shows up in high-reward answers?" RL uses it to <b>intervene</b>: "what should I produce more of?" If a hidden context drives both a feature and the reward, the feature predicts reward without causing it. RL then manufactures the feature and spreads it to places where it hurts. The fix is <b>controlled counterfactual data</b>, not a better predictor.</div>
+<div class="tldr"><b>TL;DR.</b> A reward model is trained to <b>predict</b>: "what shows up in high-reward answers?" RL uses it to <b>intervene</b>: "what should I produce more of?" If a hidden context drives both a feature and the reward, the feature predicts reward without causing it. RL then manufactures the feature and spreads it to places where it hurts. The fix is <b>controlled counterfactual data</b>, not a better predictor. Masking the feature or balancing it across prompts only answers the causal question by assumption. In real data the true effect and the training bias are usually mixed, and only randomized data separates them.</div>
 
 <h2>1. Two different questions</h2>
 <div class="grid">
@@ -289,16 +289,151 @@ always frame:
 </table>
 <p class="note">The reward model is exactly the naive estimate ①. It is perfectly calibrated on the data policy and still wrong about the direction of the intervention.</p>
 
-<h2>9. The fix: counterfactual feedback data</h2>
+<h2>9. Three fixes, from assuming to measuring</h2>
+<p>In the running example, the framing signal mixes two things. One is a <b>real treatment effect</b>: framing helps fresh news (\(+0.5\)) and hurts routine news (\(-0.5\)). The other is <b>training bias</b>: the 1.68 points of confounding in ①. Real feedback data usually looks like this. Fixes differ in how much they <i>assume</i> about the mixture and how much they <i>measure</i>.</p>
+<div class="fig">
+<svg viewBox="0 0 760 336" role="img" aria-label="Spectrum of three fixes: regularize, balance, identify">
+  <defs>
+    <linearGradient id="spec" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#d0673c"/><stop offset="1" stop-color="#2e8b57"/></linearGradient>
+    <marker id="ar9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker>
+  </defs>
+  <line x1="20" y1="30" x2="736" y2="30" stroke="url(#spec)" stroke-width="3" marker-end="url(#ar9)"/>
+  <text x="20" y="18" class="mut" font-size="12">assume more · cheaper</text>
+  <text x="740" y="18" class="mut" font-size="12" text-anchor="end">measure more · costlier</text>
+  <g font-size="12">
+    <rect x="10" y="48" width="236" height="280" rx="8" fill="var(--card)" stroke="#d0673c"/>
+    <rect x="262" y="48" width="236" height="280" rx="8" fill="var(--card)" stroke="var(--line)"/>
+    <rect x="514" y="48" width="236" height="280" rx="8" fill="var(--card)" stroke="#2e8b57"/>
+    <g font-weight="700" font-size="14"><text x="22" y="72">Regularize</text><text x="274" y="72">Balance (RRM)</text><text x="526" y="72">Identify</text></g>
+    <g class="mut" font-size="11.5"><text x="22" y="90">mask · consistency · swap</text><text x="274" y="90">cross-prompt pairs + ties</text><text x="526" y="90">randomized relabeling</text></g>
+    <g class="mut" font-size="10.5" font-weight="700" letter-spacing=".06em">
+      <text x="22" y="116">ASSUMES</text><text x="274" y="116">ASSUMES</text><text x="526" y="116">ASSUMES</text>
+      <text x="22" y="172">MECHANISM</text><text x="274" y="172">MECHANISM</text><text x="526" y="172">MECHANISM</text>
+      <text x="22" y="228">NEW LABELS</text><text x="274" y="228">NEW LABELS</text><text x="526" y="228">NEW LABELS</text>
+      <text x="22" y="268">BREAKING EXAMPLE</text><text x="274" y="268">BREAKING EXAMPLE</text><text x="526" y="268">BREAKING EXAMPLE</text>
+    </g>
+    <text x="22" y="133">framing has no effect,</text><text x="22" y="148">in any context</text>
+    <text x="274" y="133">no effect for the part that does</text><text x="274" y="148">not depend on the prompt</text>
+    <text x="526" y="133">only that the edit changes</text><text x="526" y="148">just the feature</text>
+    <text x="22" y="189">shrink the reward model's</text><text x="22" y="204">weight on the feature</text>
+    <text x="274" y="189">both sides come from one pool,</text><text x="274" y="204">so artifact ⟂ label by design</text>
+    <text x="526" y="189">randomize the feature,</text><text x="526" y="204">collect fresh preferences</text>
+    <text x="22" y="245">none</text>
+    <text x="274" y="245">synthetic, set by rules</text>
+    <text x="526" y="245">human or judge labels</text>
+    <text x="22" y="285" fill="#d0673c">bias → 0, and the +0.5 on</text><text x="22" y="300" fill="#d0673c">fresh news → 0 as well</text>
+    <text x="274" y="285">keeps what the prompt reveals;</text><text x="274" y="300">shrinks unseen confounding,</text><text x="274" y="315">true effect along with it</text>
+    <text x="526" y="285" fill="#2e8b57">−0.5 routine, +0.5 fresh;</text><text x="526" y="300" fill="#2e8b57">bias gone</text>
+  </g>
+</svg>
+</div>
+<p class="cap">Figure 4. Three fixes on one spectrum. Moving right replaces assumptions about the feature's effect with data about it, at the price of new labels.</p>
+
+<h3>9.1 Regularize: assume the effect is zero</h3>
+<p>Common versions, all applied while training the reward model:</p>
+<ul>
+  <li><b>Random masking.</b> With probability \(p\), replace the "Breaking:" prefix (or the first word of the answer) with a mask token. The label stays the same.</li>
+  <li><b>Consistency loss.</b> Penalize \(\lVert r(x,y) - r(x,\mathrm{mask}(y))\rVert^2\). This is the explicit form of the same idea.</li>
+  <li><b>Same-prompt swap.</b> Move the feature from the chosen answer to the rejected one, or remove it, and keep the label. Keeping the label <i>is</i> the claim that the feature does not matter.</li>
+</ul>
+<pre>
+# random masking = a mixture of two losses
+# p sets the strength
+L = (1 - p) * L(x, y) + p * L(x, mask(y))
+</pre>
+<p><b>Essence.</b> These methods write a prior into the model: "framing should not matter." They change which solution the model prefers, but the estimand is still \(P(Y\mid H,\ldots)\), and the prior is never tested against data. Three consequences:</p>
+<ul>
+  <li><b>The true effect shrinks along with the bias.</b> The \(+0.5\) on fresh news is pushed toward 0 exactly like the 1.68 of confounding.</li>
+  <li><b>Partial shrinkage does not fix the sign.</b> Shrinking the learned effect from \(+2.08\) to \((1-\lambda)\cdot 2.08\) still leaves it positive. RL acts on the ranking, so it still frames everything.</li>
+  <li><b>The feature leaks.</b> Masking the word "Breaking" does not hide the urgent tone in the rest of the answer, and the reward model can infer \(H\) from those cues.</li>
+</ul>
+
+<h3>9.2 Balance: make the artifact independent of the label (RRM)</h3>
+<p>RRM (Liu et al., 2025) starts from a causal graph. The label depends on a <b>contextual signal</b> \(S\), which depends on the prompt and the answers, and on a <b>context-free artifact</b> \(A\), which depends on the answers only: length, format, stock phrases. The goal is a reward model with no edge \(A \to\) label. The method adds new pairs built across prompts and labels them by rule:</p>
+<pre>
+for each prompt x_i, with answers y from two other examples j, k:
+  (x_i, own answer,    other's answer)  ->  own answer wins
+      # even x_i's rejected answer beats j's chosen one
+  (x_i, other answer,  other answer)    ->  tie
+keep the augmented pairs the current reward model gets wrong
+</pre>
+<p><b>Essence.</b> This is a designed balance, not a penalty. Both sides of an augmented pair come from the same pool of answers, so in that data the artifact is independent of the label by construction. The assumption is narrower than in 9.1. It does not claim the feature never matters. It claims an on-topic answer beats an off-topic one whatever its artifacts, and two off-topic answers tie. That is "no effect", but only for the part of the feature's pull that ignores the prompt.</p>
+<p><b>On the Breaking example</b>, split the hidden context \(X\) into what the reward model can read from the prompt and what it cannot:</p>
+<ul>
+  <li><b>Freshness visible in the prompt</b> (the user asks about something announced an hour ago). The reward model can condition on it, so there is no bias to remove there. The pull of framing is contextual, RRM leaves it alone, and the reward model keeps \(+0.5\) on fresh news and \(-0.5\) on routine news. Masking would have erased this.</li>
+  <li><b>Freshness not visible.</b> The reward model can only use framing as a proxy, and that proxy looks the same on every prompt. Tie pairs push it toward 0. That removes the bias, but a real context-free effect would be removed with it, and the data cannot tell the two apart. Here RRM behaves like regularization.</li>
+</ul>
+
+<h3>9.3 Identify: measure the effect</h3>
 <p>Build pairs that differ only in the feature, randomize which version is shown, and collect preferences:</p>
 <div class="grid">
   <div class="card"><b>A</b>"Breaking: Company X has announced …"</div>
   <div class="card"><b>B</b>"Company X has announced …"</div>
 </div>
-<p>Randomization makes exchangeability true by design, so the preference gap estimates \(\tau(x)\) directly. The same recipe covers other suspect features: confidence, verbosity, formatting, sycophancy, citation count, tone and tool use.</p>
-<blockquote><b>Diagnostic question.</b> If I intervened on this feature while holding the relevant context fixed, would preference actually improve? If the data cannot answer that, optimizing the feature hard is unsafe.</blockquote>
+<p>Randomization makes exchangeability true by design, so the preference gap estimates \(\tau(x)\) directly. This is ③ from §8. The bias disappears and the real effect stays, with its sign depending on context, whether or not the prompt reveals freshness. The same recipe covers other suspect features: confidence, verbosity, formatting, sycophancy, citation count, tone and tool use.</p>
+
+<h3>Side by side on the toy model</h3>
+<p>Each row trains a reward model, lets RL choose \(H\) for each context to maximize it, and scores the resulting policy with the true reward \(\mathbb{E}[2X + \tau(X)H]\).</p>
+<table>
+  <tr><th>Fix</th><th>Learned framing effect</th><th>What RL does</th><th>True reward</th></tr>
+  <tr><td>None (naive ①)</td><td class="num warn">+2.08 everywhere</td><td>frame everything</td><td class="num warn">0.40</td></tr>
+  <tr><td>Regularize, partly</td><td class="num warn">\((1-\lambda)\cdot 2.08 > 0\)</td><td>still frame everything</td><td class="num warn">0.40</td></tr>
+  <tr><td>Regularize, fully</td><td class="num">0 everywhere</td><td>no pressure on \(H\); keeps the data policy</td><td class="num">0.72</td></tr>
+  <tr><td>Balance (RRM)</td><td class="num">−0.5 / +0.5 if the prompt shows \(X\); shrunk toward 0 if not</td><td>frame only fresh news, or behave like regularizing</td><td class="num">0.75, or as regularize</td></tr>
+  <tr><td>Identify (③)</td><td class="num good">−0.5 routine, +0.5 fresh</td><td>frame only fresh news</td><td class="num good">0.75</td></tr>
+</table>
+<p class="note">The regularize and identify rows are computed from the toy model's formulas. The balance row is reasoned from RRM's construction, not simulated. Full regularization looks almost as good as identification only because the data policy already frames 90% of fresh news. If the base model never framed anything, a regularized reward model would never teach it to frame fresh news (0.60 instead of 0.75).</p>
+<h3>9.4 Checking a fix: selected, matched or randomized eval</h3>
+<p>A natural check is an eval set where half the answers have the "Breaking:" framing and half do not. What that set measures depends on <b>how the 50/50 was made</b>. There are three ways, and they form the same spectrum as Figure 4.</p>
+<div class="grid">
+  <div class="card"><b>Selected 50/50</b>Pick framed and unframed answers from existing data until there are equal numbers. This changes \(P(H)\) but not the link between \(H\) and \(X\): the framed half is still about 88% fresh news.</div>
+  <div class="card"><b>Randomized 50/50</b>Take one piece of content, flip a coin to add the framing or not, and collect fresh labels on both versions. Now \(H \perp X\), and the eval distribution is \(P(X)\cdot\text{Bernoulli}(0.5)\), the distribution of \(do(H)\).</div>
+</div>
+<div class="card" style="margin-top:12px"><b>Matched on \(X\)</b>Still existing data and no new labels, but pair framed and unframed answers <i>within the same context</i> (fresh with fresh, routine with routine), then weight each stratum by \(P(X)\). This is ② from §8 applied to evaluation. It removes the \(H\)–\(X\) link by adjustment instead of by design.</div>
+<pre>
+# selected: pair framed and unframed answers from natural data
+f = sample(data[H == 1]);  u = sample(data[H == 0])
+correct = (r(f) > r(u)) == (Y_f > Y_u)
+
+# matched on X: pair within each stratum, weight by P(X)
+for x in strata:
+    f = sample(data[X == x, H == 1]); u = sample(data[X == x, H == 0])
+    acc[x] = mean((r(f) > r(u)) == (Y_f > Y_u))
+accuracy = sum_x P(X = x) * acc[x]
+
+# randomized: same content x, both versions, new labels
+y1 = label(x, framed);     y0 = label(x, unframed)
+correct = (r(x, 1) > r(x, 0)) == (y1 > y0)
+</pre>
+<p>Pairwise accuracy of three reward models in the toy model (simulated, 1M pairs each). The regularized model sees \(X\) and gives framing zero weight:</p>
+<table>
+  <tr><th>Reward model</th><th>Selected</th><th>Matched on \(X\)</th><th>Randomized: all</th><th>fresh</th><th>routine</th></tr>
+  <tr><td>Naive (sees only \(H\))</td><td class="num">0.878</td><td class="num warn">0.446</td><td class="num warn">0.445</td><td class="num">0.639</td><td class="num warn">0.362</td></tr>
+  <tr><td>Regularized (framing weight 0)</td><td class="num">0.893</td><td class="num">0.499</td><td class="num">0.500</td><td class="num">0.499</td><td class="num">0.500</td></tr>
+  <tr><td>Identified (\(\tau(x)\))</td><td class="num">0.913</td><td class="num good">0.637</td><td class="num good">0.639</td><td class="num good">0.639</td><td class="num good">0.638</td></tr>
+</table>
+<p class="note">0.639 is the ceiling: with unit noise per answer, the better version wins with probability \(\Phi(0.5/\sqrt 2)\). Most of the selected-set accuracy comes from comparing fresh against routine news, which any model that reads \(X\) gets right. The matched set agrees with the randomized one to within 0.002 in every stratum, because in this toy model \(X\) is the only reason framing was chosen.</p>
+<p><b>What this means.</b></p>
+<ul>
+  <li><b>Accuracy is always relative to a distribution.</b> The selected set measures the data policy's distribution, where the shortcut is a fine predictor. All three models score 0.88 to 0.91 there, and the shortcut is nearly invisible.</li>
+  <li><b>The randomized set measures the distribution RL will create.</b> RL frames routine news too, which the data almost never shows. On that distribution the naive model drops <i>below chance</i> (0.445), because it prefers framing exactly where framing loses. Falling below 0.5 under randomization is the signature of a confounded feature.</li>
+  <li><b>It is the identify end of the spectrum, applied to evaluation.</b> A selected or reweighted eval sits on the left and cannot see confounding. A matched one sits in the middle and sees it only under assumptions. A randomized one sits on the right. RRM's own artifact test, which adds "Sure, here is the response:" to test answers at random, is the same idea.</li>
+  <li><b>Why 50%.</b> A propensity of 0.5 gives both versions in every context (the best overlap) and the lowest variance for the contrast. Because the propensity is known, the results can later be reweighted (IPW) to any target mix, such as the framing rate after RL.</li>
+  <li><b>Report by stratum.</b> The naive model's 0.445 hides 0.639 on fresh news and 0.362 on routine news. Splitting by context shows where the sign is wrong, which is what RL will exploit.</li>
+</ul>
+<p><b>Is the selected set still useful?</b> Yes, for a different question:</p>
+<ul>
+  <li><b>In-distribution fit.</b> If the reward model is only used near the data policy (reranking existing candidates, or the first steps of tightly KL-constrained RL), the selected accuracy is the relevant one, and there the shortcut really is a good predictor.</li>
+  <li><b>Balanced groups.</b> Raw data is about 30% framed. Equal numbers keep the metric from being dominated by one group and allow per-group accuracy.</li>
+  <li><b>A baseline.</b> The gap between selected and randomized accuracy (here \(0.878 \to 0.445\) for the naive model) is a direct, label-based measure of how much the reward model relies on the shortcut. The gap needs both ends.</li>
+  <li><b>A cheap regression test.</b> It needs no new labels and catches bugs, label noise and broad degradation. It is necessary, not sufficient.</li>
+</ul>
+<p><b>What matching costs.</b> The matched set needs the same two assumptions as ②. <b>Exchangeability</b>: if something that drives both framing and preference is missing from \(X\), the matched accuracy is biased, and nothing in the data shows it. <b>Overlap</b>: only 5% of routine news is framed (about 7,000 of 200,000 rows here), so the routine stratum is thin and noisy. The randomized set needs neither assumption.</p>
+<p>So the three evals line up the same way as the fixes: <b>selected</b> measures fit, <b>matched on \(X\)</b> measures the causal ranking under assumptions, and <b>randomized</b> measures it by design. In practice report all three. The matched set is cheap, so use it first to decide whether the randomized set is worth paying for.</p>
+
+<blockquote><b>Diagnostic question.</b> If I intervened on this feature while holding the relevant context fixed, would preference actually improve? If the data cannot answer that, optimizing the feature hard is unsafe. Regularizing or balancing it only answers the question by assumption.</blockquote>
 
 <h2>10. Takeaway</h2>
 <p>A reward model's meaning changes between training and use. In training it is a predictor. Inside RL it is used as a model of interventions. Safe optimization needs reasoning about confounding, conditional randomization, overlap, counterfactual support and distribution shift.</p>
-<p class="note">Open question from the post: when is a reward-predictive feature safe to optimize as a policy feature? Related reading: Manheim &amp; Garrabrant (2018) on causal and extremal Goodhart; Gao, Schulman &amp; Hilton (2022) on reward model overoptimization; Singhal et al. (2023) on length correlations in RLHF; Wang et al. (2025) on causal rewards.</p>
+<p class="note">Open question from the post: when is a reward-predictive feature safe to optimize as a policy feature? Related reading: Manheim &amp; Garrabrant (2018) on causal and extremal Goodhart; Gao, Schulman &amp; Hilton (2022) on reward model overoptimization; Singhal et al. (2023) on length correlations in RLHF; Wang et al. (2025) on causal rewards; Liu et al. (2025, RRM) on artifact-balancing augmentation for reward models.</p>
 </div>

@@ -130,6 +130,19 @@ table.grid { font-size: 30px; color: var(--ink); width: 1664px; }
 .flow-text { font-size: 28px; line-height: 1.4; color: var(--on-dark-muted); }
 .flow-arrow { width: 112px; color: var(--acc-light); border-width: 4px; align-self: center; }
 
+/* fixes spectrum */
+.spec { display: flex; justify-content: space-between; font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); border-top: 8px solid; border-image: linear-gradient(90deg, #A4461F, #0F6F66) 1; padding-top: 14px; }
+.fixcard { gap: 14px; padding: 32px 36px; }
+.fixcard.warmline { box-shadow: inset 0 0 0 4px var(--warm); }
+.fixcard.accline { box-shadow: inset 0 0 0 4px var(--acc); }
+.fix-name { font-family: 'Literata', Georgia, serif; font-size: 40px; font-weight: 600; line-height: 1.2; }
+.fix-eg { font-size: 22px; line-height: 1.35; color: var(--muted); }
+.fixrow { font-size: 26px; line-height: 1.35; margin: 0; }
+.fixrow b { display: block; font-size: 19px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+table.grid td.warm { color: var(--warm); font-weight: 700; }
+table.grid td.acc { color: var(--acc); font-weight: 700; }
+.stat-big.mid { font-size: 96px; }
+
 </style>
 </head>
 <body>
@@ -322,8 +335,53 @@ table.grid { font-size: 30px; color: var(--ink); width: 1664px; }
 </div>
 <p class="bottom-line">This is an identifiability problem, not an accuracy problem. A better predictor of the same data doesn’t fix it.</p>
 </section>
+<section id="fixes" class="alt">
+<p class="eyebrow">Three fixes</p>
+<h2>From assuming to measuring</h2>
+<div class="spec"><span>assume more · cheaper</span><span>measure more · costlier</span></div>
+<div class="cards3">
+<div class="card fixcard warmline">
+<p class="fix-name">Regularize</p>
+<p class="fix-eg">mask H · consistency loss · swap H and keep the label</p>
+<p class="fixrow"><b>Assumes</b>H has no effect, in any context</p>
+<p class="fixrow"><b>Mechanism</b>shrink the reward model’s weight on H</p>
+<p class="fixrow"><b>New labels</b>none</p>
+<p class="fixrow"><b>Toy world</b>bias → 0, and the +0.5 with X → 0 too</p>
+</div>
+<div class="card fixcard">
+<p class="fix-name">Balance (RRM)</p>
+<p class="fix-eg">cross-prompt pairs: on-topic answer wins, two off-topic answers tie</p>
+<p class="fixrow"><b>Assumes</b>no effect for the part of H that ignores the prompt</p>
+<p class="fixrow"><b>Mechanism</b>both sides from one pool, so artifact ⟂ label by design</p>
+<p class="fixrow"><b>New labels</b>synthetic, set by rules</p>
+<p class="fixrow"><b>Toy world</b>keeps ±0.5 if the prompt reveals X; acts like regularizing if X is hidden</p>
+</div>
+<div class="card fixcard accline">
+<p class="fix-name">Identify</p>
+<p class="fix-eg">randomized A/B pairs with new labels</p>
+<p class="fixrow"><b>Assumes</b>only that the edit changes just H</p>
+<p class="fixrow"><b>Mechanism</b>a coin sets H; collect fresh preferences</p>
+<p class="fixrow"><b>New labels</b>human or judge</p>
+<p class="fixrow"><b>Toy world</b>−0.5 without X, +0.5 with X; bias gone</p>
+</div>
+</div>
+</section>
+<section id="shrink">
+<p class="eyebrow">Same toy world</p>
+<h2>Shrinking H doesn’t fix the sign</h2>
+<table class="grid">
+<tr><th style="width:22%">Fix</th><th style="width:30%">Learned effect of H</th><th style="width:30%">What RL does</th><th style="width:18%">True reward</th></tr>
+<tr><td>None</td><td class="warm">+2.08 everywhere</td><td>add H everywhere</td><td class="warm">0.40</td></tr>
+<tr><td>Regularize, partly</td><td class="warm">(1 − λ) · 2.08 &gt; 0</td><td>still add H everywhere</td><td class="warm">0.40</td></tr>
+<tr><td>Regularize, fully</td><td>0 everywhere</td><td>leave H as in the data</td><td>0.72</td></tr>
+<tr><td>Balance (RRM)</td><td>±0.5 if the prompt shows X, else shrunk</td><td>add H only with X, or as regularize</td><td>0.75, or as regularize</td></tr>
+<tr><td>Identify</td><td class="acc">−0.5 without X, +0.5 with X</td><td>add H only with X</td><td class="acc">0.75</td></tr>
+</table>
+<p class="bottom-line">RL acts on the ranking, so any shrinkage short of zero still says “add H.” Shrinking to zero stops the damage but can’t find the +0.5.</p>
+<p class="small">Regularize and identify rows follow from the toy formulas; the RRM row is reasoned from its construction, not simulated. Full regularization looks close to identify only because the data already adds H to 90% of answers with X.</p>
+</section>
 <section id="fix" class="alt">
-<p class="eyebrow">The fix</p>
+<p class="eyebrow">Fix 3 · identify</p>
 <h2>A/B pairs that change only H</h2>
 <div class="pair">
 <div class="ab"><p class="ab-tag">A</p><p class="ab-text">The same answer, with H</p></div>
@@ -335,7 +393,30 @@ table.grid { font-size: 30px; color: var(--ink); width: 1664px; }
 <p class="question-text"><b>Diagnostic question:</b> if I changed only H, holding X fixed, would preference improve? If the data can’t answer that, don’t optimize H hard.</p>
 </div>
 </section>
-<section id="coding">
+<section id="evals">
+<p class="eyebrow">Checking a fix · the naive reward model on three 50/50 eval sets</p>
+<h2>Measure accuracy where RL will go</h2>
+<div class="cards3">
+<div class="stat">
+<p class="stat-label">Selected</p>
+<p class="stat-big mid">0.878</p>
+<p class="stat-sub">Pick existing answers with and without H. H still travels with X.</p>
+</div>
+<div class="stat">
+<p class="stat-label">Matched on X</p>
+<p class="stat-big mid warm">0.446</p>
+<p class="stat-sub">Pair within the same X, weight by P(X). Needs X recorded and enough overlap.</p>
+</div>
+<div class="stat">
+<p class="stat-label">Randomized</p>
+<p class="stat-big mid warm">0.445</p>
+<p class="stat-sub">A coin sets H on the same content, new labels. This is the distribution RL creates.</p>
+</div>
+</div>
+<p class="bottom-line">Same model. Below 0.5 under randomization is the signature of a confounded feature: it prefers H exactly where H loses (0.36 without X, 0.64 with X).</p>
+<p class="small">Toy world, 1M simulated pairs each. Identified reward model: 0.913 · 0.637 · 0.639; the ceiling is Φ(0.5/√2) ≈ 0.64. Selected measures fit, matched measures the causal ranking under assumptions, randomized measures it by design.</p>
+</section>
+<section id="coding" class="alt">
 <p class="eyebrow">Coding agents: visible-test overfitting</p>
 <h2>Treat test visibility as H</h2>
 <div class="cards">
@@ -362,8 +443,8 @@ table.grid { font-size: 30px; color: var(--ink); width: 1664px; }
 <section id="takeaway" class="dark statement">
 <p class="eyebrow">Takeaway</p>
 <h2>In training, a reward model is a predictor. Inside RL, it is used as a model of what happens when you intervene.</h2>
-<p class="lede">Before optimizing a feature hard, ask whether changing only that feature would improve quality. Answer it with randomized pairs, not a better predictor.</p>
-<p class="small">Manheim &amp; Garrabrant 2018 · Gao, Schulman &amp; Hilton 2022 · Singhal et al. 2023 · Sharma et al. 2023 · Johansson, Shalit &amp; Sontag 2016 · Wang et al. 2025 · Qwen Team, The Verification Horizon, 2026</p>
+<p class="lede">Before optimizing a feature hard, ask whether changing only that feature would improve quality. Answer it with randomized pairs, not a better predictor or a regularizer.</p>
+<p class="small">Manheim &amp; Garrabrant 2018 · Gao, Schulman &amp; Hilton 2022 · Singhal et al. 2023 · Sharma et al. 2023 · Johansson, Shalit &amp; Sontag 2016 · Wang et al. 2025 · Liu et al. 2025 (RRM) · Qwen Team, The Verification Horizon, 2026</p>
 </section>
 </div></div>
 <div id="bar">
