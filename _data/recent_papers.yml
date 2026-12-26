@@ -1,0 +1,11 @@
+# Shown on the cockpit homepage. The full list lives in _pages/publications.md.
+- title: "MOTTO: A Mixture-of-Experts Framework for Multi-Treatment, Multi-Outcome Treatment Effect Estimation"
+  venue: "KDD 2025"
+- title: "Session-Level Dynamic Ad Load Optimization using Offline Robust Reinforcement Learning"
+  venue: "KDD 2025"
+- title: "Ads Supply Personalization via Doubly Robust Learning"
+  venue: "CIKM 2024"
+- title: "PVTSizing: A TuRBO-RL-Based Batch-Sampling Optimization Framework for PVT-Robust Analog Circuit Synthesis"
+  venue: "DAC 2024"
+- title: "A Miniature Neural Interface Implant with a 95% Charging Efficiency Optical Stimulator and an 81.9 dB SNDR ΔΣM-Based Recording Frontend"
+  venue: "ISSCC 2024"

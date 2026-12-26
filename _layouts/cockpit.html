@@ -1,0 +1,91 @@
+{% include base_path %}<!doctype html>
+<html lang="{{ site.locale | slice: 0,2 }}">
+<head>
+<meta charset="utf-8">
+{% include seo.html %}
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1420">
+<link href="{{ base_path }}/feed.xml" type="application/atom+xml" rel="alternate" title="{{ site.title }} Feed">
+<link rel="icon" type="image/png" href="{{ base_path }}/images/favicon-32x32.png?v=M44lzPylqQ" sizes="32x32">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/images/apple-touch-icon-180x180.png?v=M44lzPylqQ">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Saira:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="{{ base_path }}/assets/css/cockpit.css">
+</head>
+<body>
+<!-- Without JavaScript or WebGL this is an ordinary scrolling page.
+     assets/js/cockpit.js adds .flight to <html> and places each .station around the pilot. -->
+<canvas id="view" aria-hidden="true"></canvas>
+
+<nav id="nav" aria-label="Sections">
+  <a href="#links">Links</a>
+  <a href="#about">About</a>
+  <a href="#home">Home</a>
+  <a href="#blog">Blog</a>
+  <a href="#papers">Papers</a>
+</nav>
+
+<main id="stage"><div id="world">
+
+  <section class="station" id="home" data-bearing="0">
+    <h1>Wei Shi <span lang="zh">施为</span></h1>
+    <p class="role">{{ site.author.bio }}</p>
+    <p>LLM post-training, reinforcement learning, and deep causal learning.</p>
+  </section>
+
+  <section class="station panel" id="about" data-bearing="-58">
+    <h2>About</h2>
+    <div class="body" tabindex="0" role="group" aria-label="About, scrollable">
+      <img src="{{ base_path }}/images/{{ site.author.avatar }}" alt="Portrait of Wei Shi" width="120" height="120">
+      {{ content }}
+    </div>
+  </section>
+
+  <section class="station panel" id="blog" data-bearing="58">
+    <h2>Blog</h2>
+    <div class="body" tabindex="0" role="group" aria-label="Blog posts, scrollable">
+      <ul>
+      {% for post in site.posts limit: 8 %}
+        <li><a href="{{ base_path }}{{ post.url }}"{% if post.lang %} hreflang="{{ post.lang }}"{% endif %}>{{ post.title }}</a>
+        <small>{{ post.date | date: "%b %-d, %Y" }}{% if post.lang == "zh" %}, 中文{% endif %}</small></li>
+      {% endfor %}
+      </ul>
+      <p><a class="more" href="{{ base_path }}/year-archive/">All posts</a></p>
+    </div>
+  </section>
+
+  <section class="station panel" id="papers" data-bearing="122">
+    <h2>Recent papers</h2>
+    <div class="body" tabindex="0" role="group" aria-label="Recent papers, scrollable">
+      <ul>
+      {% for p in site.data.recent_papers %}
+        <li><span>{{ p.title }}</span> <small>{{ p.venue }}</small></li>
+      {% endfor %}
+      </ul>
+      <p><a class="more" href="{{ base_path }}/publications/">All publications</a></p>
+    </div>
+  </section>
+
+  <section class="station panel" id="links" data-bearing="-122">
+    <h2>Links</h2>
+    <div class="body">
+      <ul class="big">
+        <li><a href="{{ base_path }}/cv/">CV</a></li>
+        <li><a href="{{ site.author.googlescholar }}">Google Scholar</a></li>
+        <li><a href="{{ site.author.github }}">GitHub</a></li>
+        <li><a href="{{ base_path }}/feed.xml">RSS feed</a></li>
+      </ul>
+      <p>{{ site.author.location }}</p>
+    </div>
+  </section>
+
+</div></main>
+
+<button class="turn" id="prev" type="button" aria-label="Turn left"><span></span></button>
+<button class="turn" id="next" type="button" aria-label="Turn right"><span></span></button>
+<p id="hint" hidden>Drag to look around</p>
+<button id="mode" type="button" hidden>Reading view</button>
+<script type="module" src="{{ base_path }}/assets/js/cockpit.js"></script>
+{% include analytics.html %}
+</body>
+</html>

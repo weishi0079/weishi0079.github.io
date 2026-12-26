@@ -1,0 +1,75 @@
+:root{color-scheme:dark;--ink:#f1f2fc;--soft:#b9bfdf;--line:#c0c5f4;--glass:rgba(15,15,46,.86);--alert:#f0a3a8;--wide:Michroma,Saira,'PingFang SC','Noto Sans SC',sans-serif}
+*{box-sizing:border-box}
+html{background:#0b1420;scroll-padding-top:72px}
+body{margin:0;color:var(--ink);font:16px/1.6 Saira,"PingFang SC","Noto Sans SC",system-ui,sans-serif}
+a{color:inherit;text-decoration-color:var(--line);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--line);outline-offset:3px}
+h1,h2,p,ul{margin:0}
+h1{font:400 clamp(34px,5vw,64px)/1.1 var(--wide)}
+h1 span{font-weight:500;font-size:.62em;white-space:nowrap}
+h2{font:400 21px/1.2 var(--wide)}
+small{display:block;font-size:14px;color:var(--soft)}
+ul{list-style:none;padding:0}
+li+li{margin-top:14px}
+li a,li span{font-weight:500;line-height:1.4}
+.big a{font-size:22px;display:inline-block;padding:5px 0}
+.body p{margin-top:1em}
+.body img{float:right;margin:4px 0 12px 20px;width:120px;height:120px;object-fit:cover}
+.more{display:inline-block;padding:8px 0;font-weight:600}
+.role{font-size:20px;margin-top:14px;font-weight:500}
+
+/* Section selector */
+#nav{position:fixed;z-index:3;top:0;left:0;right:0;display:flex;justify-content:center;gap:clamp(0px,2vw,24px);
+  padding:max(8px,env(safe-area-inset-top)) 8px 8px;background:linear-gradient(#0b1420e6,#0b142000)}
+#nav a{display:grid;place-items:center;min-height:44px;padding:0 clamp(9px,1.4vw,16px);text-decoration:none;color:var(--soft);font-weight:500}
+#nav a:hover{color:var(--ink)}
+#nav a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px var(--alert)}
+
+/* Reading view: the default, and the fallback */
+#view{display:none}
+#world{max-width:720px;margin:auto;padding:110px 20px 100px;display:grid;gap:64px}
+html:not(.flight) .panel h2{margin-bottom:18px}
+#mode{position:fixed;z-index:3;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));
+  min-height:44px;padding:0 16px;font:500 15px Saira,system-ui,sans-serif;color:var(--ink);background:var(--glass);border:1px solid #aeb4ec80;cursor:pointer}
+#mode:hover{border-color:var(--ink)}
+#hint{position:fixed;z-index:3;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));line-height:44px;font-size:15px;color:var(--soft);
+  pointer-events:none;transition:opacity .6s;text-shadow:0 1px 6px #0b1420}
+#hint.gone{opacity:0}
+
+/* Cockpit view */
+.flight,.flight body{height:100%;overflow:hidden;overscroll-behavior:none}
+.flight #view{display:block;position:fixed;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+.flight #view.drag{cursor:grabbing}
+.flight #stage{position:fixed;inset:0;overflow:hidden;overflow:clip;pointer-events:none}
+.flight #world{position:absolute;left:50%;top:50%;width:0;height:0;max-width:none;margin:0;padding:0;display:block;transform-style:preserve-3d}
+.flight .station{position:absolute;left:0;top:0;width:min(640px,calc(100vw - 32px));opacity:0;transform-origin:0 0;will-change:transform;transition:opacity .35s;pointer-events:none}
+.flight .station.on{opacity:1;pointer-events:auto}
+.flight .station.away{opacity:0;pointer-events:none}
+.turn{display:none}
+.flight .turn{display:flex;align-items:center;gap:12px;position:fixed;z-index:2;top:calc(50% - 24px);min-height:48px;padding:0 14px;background:none;border:0;color:var(--soft);font:400 13px var(--wide);cursor:pointer;text-shadow:0 0 8px #02060c}
+.flight .turn::after{content:"";width:13px;height:13px;border:solid var(--alert);border-width:2.5px 0 0 2.5px;transform:rotate(-45deg)}
+.flight #prev{left:10px;flex-direction:row-reverse}.flight #next{right:10px}.flight #next::after{transform:rotate(135deg)}
+.flight .turn:hover{color:var(--ink)}
+.flight #home,.flight #home.on{width:min(860px,calc(100vw - 40px));pointer-events:none;text-align:center;text-shadow:0 1px 14px #0b1420cc}
+.flight .panel{--c:22px;display:flex;flex-direction:column;max-height:58vh;max-height:58dvh}
+/* The cut corners live on a backing layer: a clip-path on the panel itself makes browsers miss clicks on its links in 3D */
+.flight .panel::before{content:"";position:absolute;z-index:-1;inset:0;border:1px solid #aeb4ec8c;
+  clip-path:polygon(var(--c) 0,calc(100% - var(--c)) 0,100% var(--c),100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,0 calc(100% - var(--c)),0 var(--c));
+  background:linear-gradient(135deg,var(--line) 17.5px,#0000 18px) 0 0/40px 40px no-repeat,linear-gradient(225deg,var(--line) 17.5px,#0000 18px) 100% 0/40px 40px no-repeat,
+    linear-gradient(45deg,var(--line) 17.5px,#0000 18px) 0 100%/40px 40px no-repeat,linear-gradient(315deg,var(--line) 17.5px,#0000 18px) 100% 100%/40px 40px no-repeat,var(--glass)}
+.flight .panel h2::after{content:"";position:absolute;right:34px;top:25px;width:108px;height:13px;pointer-events:none;
+  background:repeating-linear-gradient(120deg,var(--line) 0 2px,#0000 2px 11px);opacity:.75}
+.flight .panel::after{content:"";position:absolute;left:24px;right:24px;top:54px;height:1px;pointer-events:none;background:linear-gradient(90deg,var(--line) 0 64px,#aeb4ec55 64px)}
+.flight .panel h2{padding:20px 24px 22px}
+.flight .body{overflow-y:auto;overscroll-behavior:contain;padding:0 24px 22px;scrollbar-width:thin;scrollbar-color:#aeb4ec80 transparent}
+.flight .body>p:first-of-type{margin-top:0}
+@media(max-width:600px){
+  #hint{display:none}
+  
+  .body img{width:88px;height:88px}
+  .flight .panel h2{padding:20px 18px 22px}.flight .body{padding:0 18px 18px}
+  .flight .panel{max-height:60vh;max-height:60dvh}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1000px){.flight .turn{top:auto;bottom:21%}[data-at=home].flight .turn{bottom:30%}}
