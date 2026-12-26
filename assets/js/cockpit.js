@@ -33,7 +33,6 @@ function goTo(id) {
 /* ---------- scene ---------- */
 // The night outside. Colours are as seen on the monitor.
 const NIGHT = { uTop: '#020a1b', uMid: '#06182f', uLow: '#1b3448', uSunlow: '#2b4459', uLit: '#10233c', uShade: '#040b18', uSea: '#01050b', uHill: '#0b1521' };
-const LEAF = ['#03070a', '#08130f', '#142a22'];
 const skyFrag = `
 precision highp float;
 varying vec3 vDir;
@@ -121,36 +120,60 @@ function buildScene(T) {
   const shape = (g, pts, col) => { g.fillStyle = col; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill() };
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 
-  // Coconut palms on a little headland
-  const grove = texture(1200, 1200);
-  {
-    const g = grove.g, [deepc, leaf, rimc] = LEAF; seed = 11; g.lineCap = 'round';
-    const frond = (x, y, a, len, col, edge) => {
-      const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len * .8 + len * (.30 + .28 * Math.abs(Math.cos(a))), mx = x + Math.cos(a) * len * .55, my = y + Math.sin(a) * len * .75 - len * .10;
-      const at = t => [(1 - t) ** 2 * x + 2 * t * (1 - t) * mx + t * t * ex, (1 - t) ** 2 * y + 2 * t * (1 - t) * my + t * t * ey];
-      for (let i = 2; i < 40; i++) {
-        const t = i / 40, [px, py] = at(t), [qx, qy] = at(t + .02), dir = Math.atan2(qy - py, qx - px), l = len * .36 * Math.sin(Math.PI * Math.min(1, t * .85 + .16)) * (.8 + rnd() * .3);
-        for (const k of [-1, 1]) { const b = dir + k * (.95 - t * .35); shape(g, [[px, py], [px + Math.cos(b) * l * .5 + 3, py + Math.sin(b) * l * .5 + l * .06], [px + Math.cos(b) * l, py + Math.sin(b) * l + l * .28], [px + Math.cos(b) * l * .45 - 3, py + Math.sin(b) * l * .5 + l * .12]], k < 0 ? edge : col) }
+  // Coconut palms on small headlands, moonlit from the upper left. Each painting is drawn in a 1200-unit square
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const ramp = (...cs) => { cs = cs.map(hex); return t => { t = clamp(t, 0, .999) * (cs.length - 1); const i = t | 0, f = t - i; return `rgb(${cs[i].map((v, n) => Math.round(v + (cs[i + 1][n] - v) * f))})` } };
+  const LEAFY = ramp('#03080c', '#081519', '#12292b', '#24453f', '#4d716a'), BARK = ramp('#05080c', '#10171d', '#252e35', '#46525a'), SAND = ramp('#0a1218', '#18242c', '#2d3b43');
+  const grove = (key, palms, x0, x1) => {
+    const { g, tex } = texture(1536, 1536); g.scale(1.28, 1.28); g.lineCap = 'round'; seed = key;
+    // A leaflet: a thin curved blade that sags toward its tip
+    const blade = (x, y, dx, dy, l, w, sag, col) => {
+      const tx = x + dx * l, ty = y + dy * l + sag * l, mx = x + dx * l * .55, my = y + dy * l * .55 + sag * l * .12, n = Math.hypot(tx - x, ty - y) || 1, nx = -(ty - y) / n * w, ny = (tx - x) / n * w;
+      g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(mx + nx, my + ny, tx, ty); g.quadraticCurveTo(mx - nx, my - ny, x, y); g.fill();
+    };
+    const frond = (x, y, a, len, light, fall) => {
+      const N = 54, pts = []; let vx = Math.cos(a), vy = Math.sin(a), px = x, py = y;
+      for (let i = 0; i <= N; i++) { pts.push([px, py, vx, vy]); vy += fall * (.012 + .040 * i / N); const n = Math.hypot(vx, vy); vx /= n; vy /= n; px += vx * len / N; py += vy * len / N }
+      for (const k of [-1, 1]) for (let i = 5; i <= N; i++) {
+        const [qx, qy, ux, uy] = pts[i], t = i / N, open = (1.25 - .85 * t) * k, c = Math.cos(open), n = Math.sin(open), dx = ux * c - uy * n, dy = ux * n + uy * c;
+        const l = len * .33 * Math.pow(Math.sin(Math.PI * (.10 + .84 * t)), .8) * (.86 + rnd() * .22);
+        const lit = light + .20 * clamp(-dy, -.6, 1) - .10 * dx + .10 * t + (rnd() - .5) * .16;
+        blade(qx, qy, dx, dy, l, 2.1 + len * .0075 * (1 - t * .5), .34 + rnd() * .16, LEAFY(lit));
       }
-      g.strokeStyle = rimc; g.lineWidth = 2.5; g.globalAlpha = .6; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(mx, my, ex, ey); g.stroke(); g.globalAlpha = 1;
+      g.strokeStyle = LEAFY(light + .34); g.beginPath(); g.lineWidth = len * .011; pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke();
     };
-    const palm = (bx, by, tx, ty, z) => {
-      const n = 26; for (let i = 0; i < n; i++) { const t = i / n, u = (i + 1.3) / n, f = q => [bx + (tx - bx) * q * q, by + (ty - by) * q], [x, y] = f(t), [x2, y2] = f(u), w = z * (17 - 9 * t);
-        shape(g, [[x - w, y], [x + w, y], [x2 + w * .86, y2], [x2 - w * .86, y2]], deepc); shape(g, [[x - w, y], [x - w * .45, y], [x2 - w * .4, y2], [x2 - w * .86, y2]], i % 2 ? leaf : rimc) }
-      for (let i = 0; i < 9; i++) frond(tx, ty, -Math.PI + i * Math.PI / 8 + (rnd() - .5) * .2, z * (190 + rnd() * 50), deepc, deepc);
-      for (let i = 0; i < 11; i++) frond(tx, ty, -Math.PI * 1.08 + i * Math.PI * 1.16 / 10 + (rnd() - .5) * .22, z * (200 + rnd() * 70), i % 3 ? leaf : deepc, i % 4 ? deepc : leaf);
-      g.fillStyle = deepc; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(tx + (i - 2) * 13 * z, ty + 16 * z + (i % 2) * 8, 13 * z, 0, 7); g.fill() }
+    const palm = ([bx, by, tx, ty, z]) => {
+      const at = q => [bx + (tx - bx) * (q * q * .75 + q * .25), by + (ty - by) * q], n = 84;
+      for (let i = 0; i < n; i++) {                          // ringed trunk, round in section
+        const q = i / n, [x, y] = at(q), [x2, y2] = at(Math.min(1, (i + 1.5) / n)), w = z * (10.5 - 4 * q + 9 * Math.exp(-q * 16)) * (i % 4 ? 1 : 1.09), dim = i % 4 === 3 ? .16 : 0, age = (rnd() - .5) * .12;
+        for (let c = 0; c < 7; c++) { const u = -1 + c * 2 / 7, v = u + 2 / 7 + .04, m = u + 1 / 7; shape(g, [[x + u * w, y], [x + v * w, y], [x2 + v * w * .98, y2], [x2 + u * w * .98, y2]], BARK(.74 - .62 * Math.abs(m + .42) - dim + age - .30 * Math.max(0, q - .8) * 5)) }
+      }
+      const fan = (n, from, to, lo, hi, light, fall) => { for (let i = 0; i < n; i++) frond(tx, ty, from + (to - from) * (i + .5) / n + (rnd() - .5) * .22, z * (lo + rnd() * (hi - lo)), light + (rnd() - .5) * .08, fall * (.85 + rnd() * .3)) };
+      fan(8, -Math.PI * 1.12, Math.PI * .12, 215, 255, .10, 1.5);           // far side, in shadow
+      fan(3, Math.PI * .22, Math.PI * .78, 110, 150, .08, .8);              // old fronds hanging against the trunk
+      for (let i = 0; i < 7; i++) { const x = tx + (i - 3) * 9 * z + (rnd() - .5) * 5, y = ty + (13 + rnd() * 13) * z, r = 9.5 * z, q = g.createRadialGradient(x - r * .4, y - r * .5, r * .1, x, y, r); q.addColorStop(0, BARK(.62)); q.addColorStop(1, BARK(.08)); g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill() }
+      fan(7, -Math.PI * 1.06, Math.PI * .06, 220, 275, .27, 1.25); fan(5, -Math.PI * .88, -Math.PI * .12, 170, 225, .40, .95);
     };
-    palm(700, 1000, 560, 520, .82); palm(880, 1010, 960, 330, 1.05); palm(520, 1040, 330, 380, 1);
-    const bush = (n, y0, col) => { g.fillStyle = col; for (let i = 0; i < n; i++) { const x = 170 + rnd() * 900, c = 1 - ((x - 620) / 480) ** 2; if (c < 0) continue; g.beginPath(); g.ellipse(x, y0 - rnd() * 170 * c, 26 + rnd() * 30, 18 + rnd() * 22, rnd(), 0, 7); g.fill() } };
-    bush(120, 1080, deepc); bush(60, 1060, leaf); bush(70, 1095, deepc);
-    shape(g, [[60, 1120], [240, 1072], [520, 1060], [820, 1066], [1050, 1086], [1150, 1124], [900, 1150], [420, 1152]], deepc);
-    shape(g, [[60, 1120], [240, 1096], [620, 1088], [1000, 1100], [1150, 1124], [900, 1140], [420, 1142]], rimc);
-    g.strokeStyle = '#2a3f50'; g.lineWidth = 3; g.globalAlpha = .6; g.beginPath(); g.ellipse(605, 1122, 548, 30, 0, .15, Math.PI - .15); g.stroke(); g.globalAlpha = 1;
-    grove.tex.needsUpdate = true;
-  }
-  const trees = [card(grove.tex, 35, -12, 25, 27, 50), card(grove.tex, -92, -10, 34, 36, 48), card(grove.tex, -128, -7, 18, 20, 60), card(grove.tex, 126, -9, 30, 32, 52), card(grove.tex, 163, -7, 20, 21, 60), card(grove.tex, -168, -11, 36, 38, 46)];
-  trees.forEach((m, i) => { if (i % 2) m.scale.x = -1; m.material.side = T.DoubleSide });
+    // Ground: dark bank, sand at the waterline, a few rocks
+    const mid = (x0 + x1) / 2, half = (x1 - x0) / 2, rise = u => Math.pow(Math.max(0, 1 - u * u), .7);
+    const bank = (h, y, drop) => { g.beginPath(); for (let i = 0; i <= 60; i++) { const u = -1 + i / 30; g.lineTo(mid + u * half, y - h * rise(u) * (.9 + .1 * Math.sin(i * 1.3 + key))) } for (let i = 60; i >= 0; i--) { const u = -1 + i / 30; g.lineTo(mid + u * half, y + drop * Math.sqrt(1 - u * u)) } g.fill() };
+    let q = g.createLinearGradient(0, 1100, 0, 1185); q.addColorStop(0, '#02060aa0'); q.addColorStop(1, '#02060a00'); g.fillStyle = q; g.beginPath(); g.ellipse(mid, 1128, half * .97, 52, 0, 0, 7); g.fill();
+    q = g.createLinearGradient(mid - half, 0, mid + half, 0); [.35, .9, .6, .2].forEach((v, i) => q.addColorStop(i / 3, SAND(v))); g.fillStyle = q; bank(26, 1122, 12);
+    q = g.createLinearGradient(0, 1050, 0, 1118); q.addColorStop(0, LEAFY(.34)); q.addColorStop(1, LEAFY(.10)); g.fillStyle = q; bank(62, 1113, 1);
+    palms.forEach(palm);
+    // Undergrowth: broad-leaved shrubs built up from dark to lit, then grass along the bank
+    const shrub = (x, y, r) => { for (let i = 0; i < 150; i++) { const f = i / 150, a = -Math.PI * rnd(), d = r * Math.sqrt(rnd()) * (1.05 - f * .25), u = x + Math.cos(a) * d * 1.35, v = y + Math.sin(a) * d * .9, b = a + (rnd() - .5) * 1.5; blade(u, v, Math.cos(b), Math.sin(b), r * (.26 + rnd() * .18), r * .055 + 1, .25, LEAFY(.06 + f * .30 + .20 * (y - v) / r - .10 * (u - x) / r + (rnd() - .5) * .14)) } };
+    const top = x => 1113 - 56 * rise((x - mid) / half);
+    for (let i = 0, n = Math.round(half / 42); i < n; i++) { const u = (i + .5) / n * 1.5 - .75 + (rnd() - .5) * .12, x = mid + u * half; shrub(x, top(x) + 14, (30 + rnd() * 34) * (1 - u * u * .5)) }
+    for (let i = 0; i < half * 1.5; i++) { const x = mid + (rnd() * 2 - 1) * half * .93, y = top(x) + rnd() * 34 + 6, a = -Math.PI / 2 + (rnd() - .5) * 1.1; if (y < 1117) blade(x, y, Math.cos(a), Math.sin(a), 11 + rnd() * 16, 1.3, .12, LEAFY(.16 + rnd() * .36)) }
+    for (let i = 0; i < 7; i++) { const x = mid + (rnd() * 1.7 - .85) * half, r = 7 + rnd() * 13, y = 1124 + rnd() * 5; shape(g, [[x - r * 1.3, y], [x - r * .8, y - r * .7], [x, y - r], [x + r, y - r * .5], [x + r * 1.4, y]], BARK(.16)); shape(g, [[x - r * .8, y - r * .7], [x, y - r], [x + r * .35, y - r * .72], [x - r * .5, y - r * .35]], BARK(.72)) }
+    tex.needsUpdate = true; return tex;
+  };
+  const trio = grove(11, [[690, 1070, 590, 590, .80], [500, 1080, 330, 440, 1], [830, 1078, 930, 360, 1.08]], 130, 1100);
+  const lone = grove(29, [[560, 1078, 700, 430, 1.05]], 300, 900), pair = grove(47, [[720, 1076, 850, 520, .88], [560, 1082, 420, 380, 1.05]], 200, 1020);
+  // One palm to the left, the fuller groves to the right and behind
+  const trees = [card(trio, 35, -12, 25, 27, 50), card(lone, -99, -8, 23, 25, 56), card(pair, 124, -9, 27, 29, 52), card(lone, 170, -7, 19, 21, 60)];
+  trees.forEach((m, i) => { if (i === 3) m.scale.x = -1; m.material.side = T.DoubleSide });
 
   // A transport crossing the night sky with its running lights on
   const plane = texture(512, 160);
@@ -586,6 +609,7 @@ function buildScene(T) {
       trees.forEach((m, i) => { m.rotation.z = Math.sin(t * .5 + i * 1.7) * .006 });
       { const a = (-52 + (t * .55) % 110) * DEG, e = Math.tan(20 * DEG) * 95; flyer.position.set(Math.sin(a) * 95, e, -Math.cos(a) * 95); flyer.rotation.y = -a }
       const show = clamp((boot - .55) * 2.4, 0, 1);
+      for (const m of [...trees, flyer]) m.material.opacity = clamp((boot - .45) * 2.2, 0, 1);   // the view outside arrives with the monitor
       mark.opacity = show * WALL; labels.forEach(({ m }) => m.material.opacity = m.userData.a * show * WALL);
       const sig = active + cam.yaw.toFixed(2) + cam.pitch.toFixed(2);
       if (dirty || (f++ % 4 === 0 && (sig !== last || f % 60 === 1))) { dirty = false; last = sig; drawMain() }
