@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DR-Learner explained</title>
+<meta name="claude:search" content="A plain-language explainer of Edward Kennedy's paper on doubly robust estimation of heterogeneous treatment effects (the DR-Learner and lp-R-Learner). It defines terms such as oracle, nuisance function and pseudo-outcome, walks through each theorem with diagrams, and has an interactive chart of convergence rates with sliders for dimension and smoothness. It ends with recipes for fitting neural networks into the framework.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f6f8f7; --fg: #18211f; --muted: #52605c; --line: #d6dfdc; --panel: #ebf0ee;
+  --acc: #0f6f66; --warn: #9a5208; --t1: #2f6fb0; --t0: #d07a1f; --t2: #7a4fb0;
+  --display: 'Literata', Georgia, serif;
+  --body: 'Public Sans', -apple-system, 'Segoe UI', Arial, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121816; --fg: #e3ece9; --muted: #9fb2ad; --line: #2c3936; --panel: #1b2421;
+  --acc: #5cc6b8; --warn: #e0a15a; --t1: #78aee6; --t0: #f0a050; --t2: #b89be6; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121816; --fg: #e3ece9; --muted: #9fb2ad; --line: #2c3936; --panel: #1b2421;
+  --acc: #5cc6b8; --warn: #e0a15a; --t1: #78aee6; --t0: #f0a050; --t2: #b89be6; color-scheme: dark }
+
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--body); overflow-x: clip;
+  padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+main { max-width: 800px; margin: 0 auto }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.2 }
+h1 { font-size: clamp(1.9rem, 4vw, 2.5rem); line-height: 1.08; margin: 0 0 10px }
+h2 { font-size: 1.4rem; margin: 48px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line) }
+h3 { font-size: 1.07rem; margin: 24px 0 6px }
+p, li { max-width: 68ch }
+.meta { color: var(--muted); font-size: .92rem; margin: 0 0 18px }
+.thesis { font-family: var(--display); font-size: 1.2rem; line-height: 1.45; margin: 18px 0 8px }
+.label { font-size: .85rem; font-weight: 600; color: var(--acc); margin: 0 0 6px }
+.math { background: var(--panel); border-radius: 8px; padding: 2px 14px; margin: 12px 0; font-size: 15px; overflow-x: auto }
+@media (max-width: 640px) { .math { font-size: 13.5px } }
+code, .mono { font-family: var(--mono); font-size: .86em }
+pre { background: var(--panel); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font: 13px/1.5 var(--mono) }
+.fig { background: var(--panel); border-radius: 10px; padding: 14px; margin: 16px 0 6px }
+.fig > svg { width: 100%; height: auto; display: block }
+.fig-title { font-size: .9rem; font-weight: 600; margin: 0 0 6px }
+.cap { color: var(--muted); font-size: .88rem; margin: 6px 0 18px }
+.rule { border-left: 4px solid var(--acc); background: var(--panel); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0 }
+.warnbox { border-left: 4px solid var(--warn); background: var(--panel); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0 }
+.toc { display: flex; gap: 8px 16px; flex-wrap: wrap; font-size: .9rem; margin: 18px 0 0; padding: 10px 0; border-block: 1px solid var(--line) }
+.toc a { color: var(--acc); text-decoration: none; white-space: nowrap }
+.toc a:hover { text-decoration: underline }
+@media (min-width: 900px) { .toc { position: sticky; top: 0; background: var(--bg); z-index: 2 } }
+html { scroll-padding-top: 64px }
+dl.gl { display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr); gap: 10px 18px; margin: 14px 0 }
+dl.gl dt { font-weight: 600 }
+dl.gl dd { margin: 0; max-width: 62ch }
+@media (max-width: 600px) { dl.gl { grid-template-columns: minmax(0,1fr) } dl.gl dd { margin: -6px 0 6px } }
+table { border-collapse: collapse; width: 100%; font-size: .92rem }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top }
+th { color: var(--muted); font-weight: 600 }
+.scroll { overflow-x: auto }
+.good { color: var(--acc); font-weight: 600 } .bad { color: var(--warn); font-weight: 600 }
+/* decomposition chips */
+.eq { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 8px 0 }
+.eq .op { align-self: center; font-family: var(--display); font-size: 1.3rem; color: var(--muted) }
+.chip { border-radius: 8px; padding: 8px 12px; background: var(--bg); border: 2px solid var(--line); flex: 1 1 140px }
+.chip b { display: block; font-family: var(--display); font-size: 1.05rem }
+.chip span { font-size: .82rem; color: var(--muted) }
+.chip.o { border-color: var(--t1) } .chip.b { border-color: var(--t0) } .chip.n { border-color: var(--line); border-style: dashed }
+.down { text-align: center; color: var(--muted); font-size: .85rem; margin: 4px 0 }
+/* bars */
+.bars { display: grid; gap: 8px; margin: 10px 0 }
+.bar { display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr); gap: 10px; align-items: center; font-size: .9rem }
+.bar .track { background: var(--bg); border-radius: 6px; height: 26px; position: relative }
+.bar .fill { height: 100%; border-radius: 6px; display: flex; align-items: center; padding-left: 8px; color: #fff; font: 600 .8rem var(--mono); white-space: nowrap }
+@media (max-width: 600px) { .bar { grid-template-columns: minmax(0,1fr) } }
+/* controls */
+.ctl { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 8px 0 4px }
+.ctl label { display: flex; align-items: center; gap: 10px; font-size: .92rem; flex: 1 1 220px }
+.ctl input[type=range] { flex: 1; min-height: 44px; accent-color: var(--acc) }
+.ctl output { font: 600 .9rem var(--mono); min-width: 2.5em; text-align: right }
+.key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem; color: var(--muted); margin: 6px 0 0 }
+.sw { display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: 3px; border-radius: 2px }
+details { background: var(--panel); border-radius: 8px; padding: 10px 14px; margin: 12px 0 }
+details summary { cursor: pointer; font-weight: 600 }
+details pre { background: var(--bg) }
+.copy { font: 600 .82rem var(--body); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; min-height: 36px; cursor: pointer; margin-top: 8px }
+.copy:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px }
+.ls { border: 2px solid var(--acc); border-radius: 12px; padding: 14px 18px; margin: 14px 0 20px; background: var(--panel) }
+.ls > svg { width: 100%; height: auto; display: block; margin: 6px 0 }
+.ls-def { font-size: 1.05rem; margin-top: 0 }
+.ls table { background: var(--bg); border-radius: 8px }
+.ls-why { margin-bottom: 4px }
+svg text { font-family: var(--body); font-size: 12px; fill: var(--muted) }
+svg .tt { font-family: var(--display); font-size: 14px; font-weight: 600; fill: var(--fg) }
+svg .strong { fill: var(--fg); font-weight: 600 }
+.recipes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin: 14px 0 }
+.recipe { background: var(--panel); border-radius: 10px; padding: 12px 14px; border-top: 3px solid var(--line) }
+.recipe.ok { border-top-color: var(--acc) } .recipe.mid { border-top-color: var(--t1) } .recipe.no { border-top-color: var(--warn) }
+.recipe h4 { font-family: var(--display); margin: 0 0 4px; font-size: 1rem }
+.recipe .tag { font-size: .78rem; font-weight: 700 }
+.recipe.ok .tag { color: var(--acc) } .recipe.mid .tag { color: var(--t1) } .recipe.no .tag { color: var(--warn) }
+.recipe p { font-size: .9rem; margin: 6px 0 0 }
+</style>
+<script>
+window.MathJax = { tex: { inlineMath: [['\\(', '\\)']], displayMath: [['$$', '$$']] }, svg: { scale: 0.95, fontCache: 'global' } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js" defer></script>
+</head>
+<body>
+<main>
+<p class="label">Causal inference · Kennedy, <i>Electronic Journal of Statistics</i> 17 (2023)</p>
+<h1>The DR-Learner: estimating treatment effects as well as an oracle</h1>
+<p class="meta">A walk through “Towards optimal doubly robust estimation of heterogeneous causal effects” (arXiv 2004.14497): what each theorem proves, what the jargon means, and where neural networks fit.</p>
+<p class="thesis">Fit the hard parts (propensity, outcome models) on one half of the data. Build a doubly robust pseudo-outcome on the other half and regress it on X. The result is as good as if you had seen the true effect, up to the <i>product</i> of the two nuisance errors.</p>
+
+<div class="fig">
+  <p class="fig-title">The DR-Learner in one picture</p>
+  <svg viewBox="0 0 720 250" role="img" aria-label="Pipeline: split data into D1 and D2; fit nuisance models on D1; build pseudo-outcomes on D2; regress them on X to get tau-hat; compare with an oracle that regresses the true pseudo-outcome">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <g style="color:var(--muted)" stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+      <path d="M128 70 H168"/><path d="M318 70 H358"/><path d="M528 70 H568"/>
+      <path d="M68 108 V150 H440 V110" stroke-dasharray="4 4"/>
+    </g>
+    <g fill="var(--bg)" stroke="var(--line)" stroke-width="1.5">
+      <rect x="8" y="30" width="120" height="78" rx="8"/>
+      <rect x="170" y="30" width="148" height="78" rx="8" stroke="var(--t2)" stroke-width="2"/>
+      <rect x="360" y="30" width="168" height="78" rx="8" stroke="var(--t0)" stroke-width="2"/>
+      <rect x="570" y="30" width="142" height="78" rx="8" stroke="var(--t1)" stroke-width="2"/>
+    </g>
+    <text x="68" y="55" text-anchor="middle" class="tt">Split data</text>
+    <text x="68" y="76" text-anchor="middle">D₁ → train nuisances</text>
+    <text x="68" y="94" text-anchor="middle">D₂ → test sample</text>
+    <text x="244" y="55" text-anchor="middle" class="tt">Stage 1 on D₁</text>
+    <text x="244" y="76" text-anchor="middle">fit π̂(x), μ̂₀(x), μ̂₁(x)</text>
+    <text x="244" y="94" text-anchor="middle">any learner, incl. NNs</text>
+    <text x="444" y="55" text-anchor="middle" class="tt">On D₂: pseudo-outcome</text>
+    <text x="444" y="76" text-anchor="middle">φ̂(Z) from the formula</text>
+    <text x="444" y="94" text-anchor="middle">E[φ | X=x] = τ(x)</text>
+    <text x="641" y="55" text-anchor="middle" class="tt">Stage 2 on D₂</text>
+    <text x="641" y="76" text-anchor="middle">regress φ̂ on X</text>
+    <text x="641" y="94" text-anchor="middle" class="strong">→ τ̂(x)</text>
+    <text x="250" y="144" text-anchor="middle">D₂ is never used to fit the nuisances</text>
+    <rect x="360" y="172" width="352" height="66" rx="8" fill="none" stroke="var(--line)" stroke-dasharray="5 4"/>
+    <text x="374" y="194" class="strong">Oracle: same Stage 2, but with the true φ(Z) → τ̃(x)</text>
+    <text x="374" y="214">Theorem 2: τ̂(x) − τ̃(x) ≈ smoothed (π̂ − π)·(μ̂ − μ)</text>
+    <text x="374" y="230">Cross-fitting: swap D₁ and D₂, average the two τ̂</text>
+    <text x="8" y="194" class="strong">Why two halves?</text>
+    <text x="8" y="214">So that, seen from D₂, the fitted π̂, μ̂</text>
+    <text x="8" y="230">are fixed functions, not overfit to D₂.</text>
+  </svg>
+</div>
+
+<nav class="toc" aria-label="Sections">
+  <a href="#terms">Terms</a><a href="#problem">The problem</a><a href="#layer1">Layer 1: estimated outcomes</a><a href="#layer2">Layer 2: DR-Learner</a><a href="#layer3">Layer 3: lp-R-Learner</a><a href="#rates">Rate chart</a><a href="#nn">Neural networks</a><a href="#open">Open questions</a><a href="#takeaways">Takeaways</a>
+</nav>
+
+<h2 id="terms">1. Terms you need first</h2>
+<p>Setup: each unit has covariates \(X \in \mathbb R^d\), a binary treatment \(A \in \{0,1\}\) and an outcome \(Y\). We observe \(n\) independent copies of \(Z = (X, A, Y)\).</p>
+<dl class="gl">
+  <dt>CATE \(\tau(x)\)</dt><dd>Conditional average treatment effect: \(\tau(x) = \mu_1(x) - \mu_0(x)\). It says how much treatment helps, on average, for units that look like \(x\). It is the target.</dd>
+  <dt>Nuisance functions</dt><dd>Quantities we must estimate along the way but don’t care about for their own sake: the <b>propensity score</b> \(\pi(x) = P(A{=}1 \mid X{=}x)\) and the <b>outcome regressions</b> \(\mu_a(x) = E[Y \mid X{=}x, A{=}a]\). Often much more complex than \(\tau\).</dd>
+  <dt>Pseudo-outcome</dt><dd>A made-up “outcome” \(\varphi(Z)\) built for each unit, whose conditional mean is exactly what we want: \(E[\varphi(Z) \mid X{=}x] = \tau(x)\). Regressing it on \(X\) estimates \(\tau\). It needs the nuisances, so in practice we use an estimated version \(\hat\varphi\).</dd>
+  <dt>Oracle</dt><dd>An imaginary estimator that is handed information we don’t have. Here: the <b>same</b> second-stage regression, run on the <b>true</b> pseudo-outcome \(\varphi(Z)\) (as if \(\pi\) and \(\mu_a\) were known). Call its output \(\tilde\tau(x)\). It is a benchmark, not a method you can run.</dd>
+  <dt>Oracle risk \(R^*_n(x)\)</dt><dd>The oracle’s error, \(\sqrt{E[(\tilde\tau(x) - \tau(x))^2]}\). It is a known quantity from standard regression theory, e.g. \(n^{-\gamma/(2\gamma+d)}\) for a \(\gamma\)-smooth \(\tau\).</dd>
+  <dt>Oracle efficient</dt><dd>Our estimator is asymptotically as good as the oracle: \((\hat\tau(x) - \tilde\tau(x)) / R^*_n(x) \to 0\). Estimating the nuisances then costs nothing, to first order. Any confidence interval valid for the oracle is valid for us.</dd>
+  <dt>Sample splitting / cross-fitting</dt><dd>Fit the nuisances on one part of the data and use them on another. Cross-fitting swaps the roles and averages, so no data is wasted.</dd>
+  <dt>Doubly robust</dt><dd>The error depends on the <b>product</b> of the propensity error and the outcome-model error. If either one is small, the product is small.</dd>
+  <dt>Stability</dt><dd>A condition the paper invents for the second-stage regression: regressing a slightly wrong outcome gives a result that is wrong only through its bias, not through extra noise. Defined in §3.</dd>
+  <dt>Linear smoother</dt><dd>A regression whose prediction is a weighted sum of the outcomes, \(\hat m(x) = \sum_i w_i(x; X_1..X_n)\, Y_i\), with weights that depend on the \(X\)s only, never on the \(Y\)s. Examples: linear regression, series, local polynomials, kernel ridge, splines, k-nearest neighbours, honest forests.</dd>
+  <dt>\(s\)-smooth (Hölder)</dt><dd>Roughly: the function has about \(s\) derivatives. Larger \(s\) means simpler and easier to estimate. The paper uses \(\alpha\) for \(\pi\), \(\beta\) for \(\mu_a\), \(\gamma\) for \(\tau\).</dd>
+  <dt>Rate \(n^{-r}\)</dt><dd>How fast the error shrinks with sample size. A larger exponent \(r\) is better. \(n^{-1/2}\) (“root-\(n\)”) is the best possible for averages like the ATE. Function estimates are slower.</dd>
+  <dt>Minimax</dt><dd>The best worst-case error any estimator can achieve over a model class. A method is minimax optimal if it attains it.</dd>
+  <dt>Undersmoothing</dt><dd>Deliberately fitting a nuisance more wiggly than usual: less bias, more variance. Worth it when only the nuisance’s bias hurts the final estimate.</dd>
+  <dt>Efficient influence function</dt><dd>From semiparametric theory: the “per-unit contribution” of the best possible estimator of an average. The DR pseudo-outcome is the (uncentred) efficient influence function of the ATE. Averaging it gives the standard doubly robust ATE estimator (AIPW). Regressing it gives the DR-Learner.</dd>
+</dl>
+
+<h2 id="problem">2. The problem: plug-in inherits the nuisance mess</h2>
+<p>The obvious estimator fits \(\hat\mu_1\) on the treated and \(\hat\mu_0\) on the controls, then takes \(\hat\tau = \hat\mu_1 - \hat\mu_0\) (the “T-learner”). Its error is the error of the two outcome models, however simple \(\tau\) itself is.</p>
+<div class="fig">
+  <p class="fig-title">Paper’s motivating example: complex \(\mu_a\), trivial \(\tau\)</p>
+  <svg id="motiv" viewBox="0 0 680 220" role="img" aria-label="Both outcome curves are the same jagged piecewise polynomial; the true effect is the flat zero line; a plug-in difference of two noisy fits wiggles around zero"></svg>
+  <div class="key"><span><span class="sw" style="background:var(--muted)"></span>\(\mu_0 = \mu_1\) (jagged, hard)</span><span><span class="sw" style="background:var(--acc)"></span>true \(\tau \equiv 0\)</span><span><span class="sw" style="background:var(--warn)"></span>plug-in \(\hat\mu_1 - \hat\mu_0\) (illustrative)</span></div>
+</div>
+<p class="cap">Treated units cluster on the right (\(\pi = 0.9\) for \(x>0\)), controls on the left (\(\pi = 0.1\)). Each fit over- or under-smooths where its arm is thin, and the plug-in difference picks up both mistakes. In the paper’s 500 simulations, the doubly robust learners cut integrated squared bias by about 10–100× relative to plug-in.</p>
+<div class="rule">The paper’s question: when \(\tau\) is simpler than \(\pi\) and \(\mu_a\), can we estimate it at the rate set by \(\tau\)’s own simplicity, i.e. as well as the oracle?</div>
+<p>The answer comes in three layers. Each is stronger and more specialised than the one before.</p>
+
+<h2 id="layer1">3. Layer 1: regression with estimated outcomes</h2>
+<p>Forget causality for a moment. You want \(m(x) = E[f(Z) \mid X{=}x]\), but you can’t compute \(f(Z)\). You can only compute an estimate \(\hat f(Z)\), trained on a separate sample \(D_1\). You regress \(\hat f(Z)\) on \(X\) in the test sample \(D_2\). How much worse is this than regressing the true \(f(Z)\)?</p>
+
+<h3>The key decomposition</h3>
+<p>Write the estimated outcome as truth plus error, and split the error into its systematic part and its noise:</p>
+<div class="fig">
+  <div class="eq">
+    <div class="chip"><b>\(\hat f(Z)\)</b><span>what we can compute</span></div>
+    <div class="op">=</div>
+    <div class="chip o"><b>\(f(Z)\)</b><span>true outcome</span></div>
+    <div class="op">+</div>
+    <div class="chip b"><b>\(\hat b(X)\)</b><span>bias: \(E[\hat f - f \mid X]\)</span></div>
+    <div class="op">+</div>
+    <div class="chip n"><b>\(\hat\varepsilon\)</b><span>mean-zero leftover noise</span></div>
+  </div>
+  <p class="down">↓ apply the same regression \(\hat E_n\{\,\cdot \mid X{=}x\}\) to every piece ↓</p>
+  <div class="eq">
+    <div class="chip"><b>\(\hat m(x)\)</b><span>our estimate</span></div>
+    <div class="op">=</div>
+    <div class="chip o"><b>\(\tilde m(x)\)</b><span>the oracle’s estimate</span></div>
+    <div class="op">+</div>
+    <div class="chip b"><b>\(\hat E_n\{\hat b(X) \mid x\}\)</b><span>smoothed bias: <b style="display:inline;font:inherit;color:var(--warn)">must be made small</b></span></div>
+    <div class="op">+</div>
+    <div class="chip n"><b>\(\hat E_n\{\hat\varepsilon \mid x\}\)</b><span>vanishes, by <b style="display:inline;font:inherit">stability</b></span></div>
+  </div>
+</div>
+<p class="cap">For a linear smoother the regression is a weighted sum, so it splits exactly across the three pieces. Layer 1 shows the last chip is negligible, which leaves only the bias.</p>
+
+<h3>The workhorse: what a linear smoother is</h3>
+<div class="ls">
+  <p class="ls-def">A <b>linear smoother</b> predicts at \(x\) with a <b>weighted vote of the observed outcomes</b>, where the votes are assigned by looking at the covariates <b>only</b>:</p>
+  <div class="math">$$\hat m(x) = \sum_{i=1}^n w_i(x;\, X_1,\dots,X_n)\; Y_i \qquad\text{equivalently}\qquad \hat{\mathbf m} = S\,\mathbf Y,\ \ S = S(X)$$</div>
+  <svg viewBox="0 0 680 210" role="img" aria-label="Data points above an axis; below, weight bars for predicting at x0, tallest for points near x0 and zero far away; the weights are set from X positions only">
+    <line x1="30" x2="660" y1="150" y2="150" stroke="var(--line)" stroke-width="1.5"/>
+    <path id="lsK" d="" fill="none" stroke="var(--t1)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <g id="lsPts"></g>
+    <line x1="345" x2="345" y1="14" y2="176" stroke="var(--acc)" stroke-width="2"/>
+    <text x="345" y="194" text-anchor="middle" class="strong">x₀</text>
+    <text x="36" y="26">data (Xᵢ, Yᵢ)</text>
+    <text x="36" y="172" style="fill:var(--t1)">weights wᵢ(x₀): set from the Xs only</text>
+    <text x="654" y="194" text-anchor="end">prediction m̂(x₀) = Σ wᵢ Yᵢ</text>
+  </svg>
+  <ul>
+    <li><b>Linear in \(Y\).</b> Double every outcome and the prediction doubles. Add two outcome vectors and the predictions add. This is what “linear” means. The fitted function may be very non-linear in \(x\).</li>
+    <li><b>Weights never look at \(Y\).</b> They come from the positions of the \(X_i\) (plus fixed tuning such as a bandwidth). That is the condition that matters, and the one most modern learners break.</li>
+  </ul>
+  <div class="scroll"><table>
+    <tr><th>Method</th><th>Weight \(w_i(x)\)</th><th>Linear smoother?</th></tr>
+    <tr><td>k-nearest neighbours</td><td>\(1/k\) if \(X_i\) is among the \(k\) nearest to \(x\), else 0</td><td class="good">Yes</td></tr>
+    <tr><td>Kernel (Nadaraya–Watson)</td><td>\(K\big(\tfrac{X_i - x}{h}\big) \big/ \sum_j K\big(\tfrac{X_j - x}{h}\big)\)</td><td class="good">Yes</td></tr>
+    <tr><td>Linear regression / series</td><td>\(b(x)^\top (B^\top B)^{-1} b(X_i)\) for basis \(b\)</td><td class="good">Yes</td></tr>
+    <tr><td>Local polynomial, splines</td><td>a local or penalised version of the above</td><td class="good">Yes</td></tr>
+    <tr><td>Kernel ridge</td><td>\(k(x)^\top (K + \lambda I)^{-1} e_i\)</td><td class="good">Yes</td></tr>
+    <tr><td>Honest random forest</td><td>average over trees of \(1/|\text{leaf}(x)|\) if \(X_i\) shares \(x\)’s leaf; splits chosen on another sample</td><td class="good">Yes</td></tr>
+    <tr><td>Ridge on a frozen NN representation</td><td>\(\Phi(x)^\top(\Phi^\top\Phi + \lambda I)^{-1}\Phi(X_i)\), \(\Phi\) learned elsewhere</td><td class="good">Yes, given \(\Phi\)</td></tr>
+    <tr><td>Lasso, CART, boosting</td><td>which variables or splits are used depends on \(Y\)</td><td class="bad">No</td></tr>
+    <tr><td>NN trained end to end</td><td>learned features depend on \(Y\)</td><td class="bad">No</td></tr>
+  </table></div>
+  <p class="ls-why"><b>Why the paper leans on it.</b> Four steps of Layer 1 need exactly this structure:</p>
+  <ol>
+    <li><b>The decomposition is exact.</b> A weighted sum distributes over \(\hat f = f + \hat b + \hat\varepsilon\), so “our fit = oracle fit + smoothed bias + smoothed noise” holds with no approximation.</li>
+    <li><b>The noise is computable.</b> \(\mathrm{Var}(\sum_i w_i\hat\varepsilon_i) = \sum_i w_i^2 E[\hat\varepsilon_i^2]\). Comparing it with the oracle’s \(\sum_i w_i^2\sigma^2\) is the whole proof of Theorem 1 (stability).</li>
+    <li><b>Products stay products.</b> Hölder’s inequality on \(\sum_i w_i\, \hat b_1(X_i)\hat b_2(X_i)\) gives Proposition 2. That is what turns the AIPW bias into a doubly robust bound.</li>
+    <li><b>Bounded total weight.</b> \(\sum_i |w_i| = O_P(1)\), Stone’s classical condition, keeps the smoothed bias from blowing up.</li>
+  </ol>
+  <p class="ls-why">If the weights depended on \(Y\), step 1 would no longer be exact, and step 2’s variance formula would fail, because \(w_i\) and \(\hat\varepsilon_i\) would be correlated.</p>
+</div>
+
+<h3>Why the noise term vanishes (stability)</h3>
+<ul>
+  <li>The oracle already fights noise of size \(\sigma\) (the spread of \(f(Z)\) given \(X\)). After regression that noise becomes its error \(R^*_n\).</li>
+  <li>The extra noise \(\hat\varepsilon\) has size about \(\|\hat f - f\|\), which goes to 0 if \(\hat f\) is consistent.</li>
+  <li>Both go through the same regression, so the extra term is roughly \(R^*_n \times \|\hat f - f\| / \sigma = o(R^*_n)\). <b>No rate is needed</b>, only consistency.</li>
+</ul>
+<p><b>Definition 1 (stability)</b> turns this into a requirement on the regression method: the noise term divided by \(R^*_n\) goes to 0 whenever \(\hat f \to f\).</p>
+<p><b>Theorem 1</b> proves every linear smoother is stable. The proof is the variance calculation above. \(\mathrm{Var}(\sum_i w_i \hat\varepsilon_i) = \sum_i w_i^2 E[\hat\varepsilon_i^2]\), against the oracle’s \(\sum_i w_i^2 \sigma^2\). Their ratio is a weighted, local \(L_2\) distance \(\|\hat f - f\|_{w,2}^2 / \|\sigma\|_{w,2}^2\). The weights \(w_i^2\) emphasise points near \(x\).</p>
+<p><b>Link to ATE theory.</b> For an average, all weights are \(1/n\) and \(R^*_n = 1/\sqrt n\). Stability then reduces to the classical condition \((P_n - P)(\hat f - f) = o_P(1/\sqrt n)\) used in every AIPW / double-ML proof. Layer 1 extends that condition from averages to local regressions.</p>
+
+<h3>Why sample splitting is essential</h3>
+<p>The argument needs the \(\hat\varepsilon_i\) in \(D_2\) to be independent and mean-zero. If \(\hat f\) was trained on \(D_1\), then from \(D_2\)’s point of view \(\hat f\) is just a fixed function, and this holds. If \(\hat f\) had seen the same \(Y_i\) (no split), its errors would correlate with the outcomes, as in overfitting, and the clean variance calculation breaks. Splitting is what lets the result hold <b>whatever methods</b> both stages use.</p>
+
+<h3>Proposition 1: the oracle inequality</h3>
+<div class="math">$$\hat m(x) - \tilde m(x) \;=\; \hat E_n\{\hat b(X) \mid X{=}x\} \;+\; o_P\big(R^*_n(x)\big)$$</div>
+<p>This needs only (1) a stable second stage and (2) a consistent \(\hat f\). If additionally the smoothed bias is \(o_P(R^*_n)\), the estimator is oracle efficient. If not, its rate is set by that bias. The whole problem has shrunk to one question: <b>how big is the first-stage bias?</b></p>
+
+<h3>Proposition 2: products of errors stay products</h3>
+<p>If the bias factors as \(\hat b = \hat b_1 \cdot \hat b_2\), then for a linear smoother (by Hölder / Cauchy–Schwarz on the weighted sum)</p>
+<div class="math">$$\big|\hat E_n\{\hat b(X)\mid x\}\big| \;\lesssim\; c_n\,\|\hat b_1\|_{w,p}\,\|\hat b_2\|_{w,q},\qquad \tfrac1p + \tfrac1q = 1.$$</div>
+<p>Here \(c_n\) bounds \(\sum_i |w_i|\). It is constant for most smoothers and about \(\sqrt k\) for a \(k\)-term series under a crude bound. So a product-form bias stays a product after smoothing. That is what Layer 2 needs.</p>
+
+<h2 id="layer2">4. Layer 2: the DR-Learner</h2>
+<p>Now pick the pseudo-outcome. The DR-Learner uses the doubly robust (AIPW) one:</p>
+<div class="math">$$\varphi(Z) = \frac{A - \pi(X)}{\pi(X)\{1-\pi(X)\}}\Big\{Y - \mu_A(X)\Big\} + \mu_1(X) - \mu_0(X).$$</div>
+<p>Its conditional mean is \(\tau(x)\). Its bias when you plug in estimates has a special shape.</p>
+
+<h3>Theorem 2: the main result</h3>
+<p>If the second-stage regression is stable and \(\hat\varphi\) is consistent, then</p>
+<div class="math">$$\hat\tau_{dr}(x) - \tilde\tau(x) = \hat E_n\{\hat b(X)\mid x\} + o_P(R^*_n),\qquad \hat b(x) = \sum_{a\in\{0,1\}} \frac{\{\hat\pi(x) - \pi(x)\}\{\hat\mu_a(x) - \mu_a(x)\}}{a\hat\pi(x) + (1-a)\{1-\hat\pi(x)\}}.$$</div>
+<ul>
+  <li><b>Doubly robust.</b> The gap to the oracle is (smoothed) propensity error × outcome error. A good propensity model can rescue a mediocre outcome model, and vice versa.</li>
+  <li><b>Model-free.</b> Any first-stage learner works. No special tuning, no undersmoothing.</li>
+  <li><b>Inference for free.</b> When oracle efficient, the DR-Learner inherits the oracle’s asymptotic distribution. You can treat \(\hat\varphi\) like ordinary outcomes and use the usual local-polynomial confidence intervals.</li>
+  <li><b>Sharper than earlier bounds.</b> Earlier bounds for series or kernel second stages (Semenova &amp; Chernozhukov; Zimmert &amp; Lechner) had larger remainders. Foster &amp; Syrgkanis give a second-order bound, but it is not doubly robust: it needs <i>every</i> nuisance to be small in \(L_4\).</li>
+</ul>
+
+<h3>Why “product” matters: plug-in vs DR in numbers</h3>
+<p>Suppose \(\tau\) is smooth enough that the oracle error is \(n^{-1/3}\), but each nuisance is only estimable at \(n^{-1/4}\). Bars show the rate exponent: longer means a faster-shrinking error.</p>
+<div class="fig">
+  <div class="bars">
+    <div class="bar"><span>Oracle (target)</span><div class="track"><div class="fill" style="width:66.7%;background:var(--t1)">n^(-1/3)</div></div></div>
+    <div class="bar"><span>Plug-in bias ≈ μ̂ − μ</span><div class="track"><div class="fill" style="width:50%;background:var(--warn)">n^(-1/4): misses</div></div></div>
+    <div class="bar"><span>DR bias ≈ (π̂ − π)(μ̂ − μ)</span><div class="track"><div class="fill" style="width:100%;background:var(--acc)">n^(-1/2): beats oracle</div></div></div>
+  </div>
+  <p class="cap" style="margin:4px 0 0">Bar length = exponent ÷ 0.5. The DR bias is smaller than the oracle’s own error, so it washes out: the DR-Learner is oracle efficient. Plug-in is not.</p>
+</div>
+
+<h3>Corollary 1: rates under smoothness</h3>
+<p>With \(\pi\) \(\alpha\)-smooth, \(\mu_a\) \(\beta\)-smooth, \(\tau\) \(\gamma\)-smooth, and minimax-rate nuisance estimators:</p>
+<div class="math">$$\hat\tau_{dr}(x) - \tau(x) = O_P\Big(\underbrace{n^{-\frac{1}{2+d/\gamma}}}_{\text{oracle}} + \underbrace{n^{-\left(\frac{1}{2+d/\alpha} + \frac{1}{2+d/\beta}\right)}}_{\text{nuisance product}}\Big)$$</div>
+<p>It is oracle efficient when the product term is the smaller one, which works out to</p>
+<div class="math">$$\sqrt{\alpha\beta} \;\ge\; \frac{d/2}{\sqrt{1 + \frac{d}{\gamma}\left(1 + \frac{d}{2s}\right)}},\qquad s = \text{harmonic mean of } \alpha, \beta.$$</div>
+<ul>
+  <li>For the ATE, root-\(n\) needs \(\sqrt{\alpha\beta} \ge d/2\). The CATE condition divides by a factor above 1, so <b>the bar is lower</b>. The oracle itself is slower than root-\(n\), so the nuisances have less to keep up with.</li>
+  <li>As \(\gamma \to \infty\) the factor goes to 1 and the ATE condition returns. A perfectly smooth CATE is as hard as an average.</li>
+  <li>The common “\(n^{-1/4}\) nuisances” requirement (Nie &amp; Wager; Zimmert &amp; Lechner) is an ATE-style condition. It is stronger than needed here.</li>
+  <li>The paper sketches a sparse-model analogue but notes it has <b>not</b> proved that sparse second-stage estimators like the lasso are stable.</li>
+</ul>
+
+<h2 id="layer3">5. Layer 3: the lp-R-Learner and the limits of CATE estimation</h2>
+<p>Theorem 2 leaves a gap. When the nuisance product is <i>not</i> small enough, can anything still hit the oracle rate? To probe the limit, Kennedy builds a more specialised estimator.</p>
+
+<h3>Construction</h3>
+<ul>
+  <li>Start from Robinson’s double-residual regression (the idea behind Nie &amp; Wager’s R-Learner): regress \(Y - \hat\eta(X)\) on \(A - \hat\pi(X)\), where \(\eta(x) = E[Y\mid X{=}x]\).</li>
+  <li>Make it local: kernel-weighted least squares on a polynomial basis around \(x\), with bandwidth \(h\).</li>
+  <li>Use <b>three</b> independent samples. \(\hat\pi\) is fit twice (\(\hat\pi_a\) on \(D_{1a}\); \(\hat\pi_b, \hat\eta\) on \(D_{1b}\)). The kernel weight is multiplied by \((A - \hat\pi_a)/(A - \hat\pi_b)\). This makes the estimator’s bias an exact product of the nuisance biases (an idea from Newey &amp; Robins, 2018).</li>
+  <li>Then <b>undersmooth</b> the nuisances heavily (tuning \(k\), the number of local basis terms, near \(n\)). Their variance hardly matters, and their bias shrinks.</li>
+</ul>
+
+<h3>Theorem 3: the error bound</h3>
+<p>Assume nuisances are localised linear smoothers with bias \(\lesssim k^{-\alpha/d}, k^{-\beta/d}\) and variance \(\lesssim k/n\). Let \(s = (\alpha+\beta)/2\). Then</p>
+<div class="math">$$\hat\tau_r(x) - \tau(x) = O_P\Big(\underbrace{h^\gamma}_{\text{oracle bias}} + \underbrace{k^{-2s/d}}_{\pi\text{ bias}\times\eta\text{ bias}} + \underbrace{k^{-2\alpha/d}}_{\pi\text{ bias}^2} + \underbrace{\tfrac{1}{\sqrt{nh^d}}}_{\text{oracle sd}}\big(1 + \tfrac{k}{n}\big)\Big)$$</div>
+
+<h3>Corollary 2: weaker conditions for the oracle rate</h3>
+<p>If \(\alpha \ge \beta\), take \(h \sim n^{-1/(2\gamma+d)}\) and \(k \sim n/\log^2 n\). Then, up to log factors,</p>
+<div class="math">$$\hat\tau_r(x) - \tau(x) = O_P\big(n^{-\gamma/(2\gamma+d)} + n^{-2s/d}\big),\qquad \text{oracle rate when } s \ge \frac{d/4}{1 + d/(2\gamma)}.$$</div>
+<ul>
+  <li>This condition is <b>weaker</b> than the DR-Learner’s.</li>
+  <li>It mirrors the ATE result of Robins et al.: \(s \ge d/4\) is necessary and sufficient for root-\(n\) ATE estimation. The CATE bar is lowered further by \(\gamma\). With \(\gamma = 1\), \(s \ge 1/2\) suffices in <i>any</i> dimension.</li>
+  <li>Kennedy <b>conjectures</b> this threshold is also necessary, which would make the lp-R-Learner minimax optimal there. It is not proved in this paper.</li>
+  <li>Below the threshold, \(n^{-2s/d}\) is slower than the functional rate \(n^{-4s/(4s+d)}\). For \(s = d/8\) that is \(n^{-1/4}\) against \(n^{-1/3}\).</li>
+  <li>The trade-off: the DR-Learner is general and easy to compute. The lp-R-Learner is faster in Hölder models but specialised, harder to compute, and needs undersmoothing.</li>
+</ul>
+
+<h3>Corollary 3: knowing the covariate density helps (oddly)</h3>
+<p>If the density of \(X\) is known, \(k\) is no longer capped, and the non-oracle rate improves to \(n^{-3s/(2s + d(1+s/\gamma))}\). The oracle threshold stays the same. This is paradoxical, since \(\tau\) doesn’t depend on the density of \(X\).</p>
+
+<h2 id="rates">6. Rate chart: how much nuisance smoothness do you need?</h2>
+<p>Take \(\alpha = \beta = s\) and vary the nuisance smoothness \(s\). Each curve is the rate exponent \(r\) in \(n^{-r}\) (higher is better), capped at the oracle. The dot on each curve is where it reaches the oracle: the smoothness needed for oracle efficiency. The chart follows the paper’s Figure 6.</p>
+<div class="fig">
+  <div class="ctl">
+    <label for="dS">Dimension d <input id="dS" type="range" min="1" max="40" step="1" value="20"><output id="dO">20</output></label>
+    <label for="gS">CATE smoothness γ <input id="gS" type="range" min="1" max="100" step="1" value="40"><output id="gO">40</output></label>
+  </div>
+  <svg id="rate" viewBox="0 0 680 320" role="img" aria-label="Convergence rate exponent against nuisance smoothness for plug-in, DR-Learner, lp-R-Learner, and lp-R-Learner with known covariate density, capped at the oracle rate"></svg>
+  <div class="key">
+    <span><span class="sw" style="background:var(--muted)"></span>oracle \(\gamma/(2\gamma+d)\)</span>
+    <span><span class="sw" style="background:var(--warn)"></span>plug-in \(s/(2s+d)\)</span>
+    <span><span class="sw" style="background:var(--acc)"></span>DR-Learner \(2s/(2s+d)\)</span>
+    <span><span class="sw" style="background:var(--t1)"></span>lp-R-Learner \(2s/d\)</span>
+    <span><span class="sw" style="background:var(--t2)"></span>lp-R, known density</span>
+  </div>
+</div>
+<p class="cap" id="rateCap"></p>
+
+<h2 id="nn">7. Where neural networks fit</h2>
+<p>Treat the two stages separately. The theory is lenient about Stage 1 and strict about Stage 2.</p>
+
+<h3>Stage 1 (nuisances): use any network you like</h3>
+<p>Theorem 2 is agnostic about how \(\hat\pi, \hat\mu_0, \hat\mu_1\) are built. It needs only consistency plus the product of errors being small. So TARNet, Dragonnet, an MLP propensity classifier or gradient boosting are all fine. Two rules:</p>
+<ul>
+  <li><b>Cross-fit.</b> Train the networks on fold \(D_1\) and predict on fold \(D_2\), never in-sample. Early stopping and hyperparameter search also use \(D_1\) only.</li>
+  <li><b>Respect positivity.</b> The theory assumes \(\epsilon \le \hat\pi \le 1 - \epsilon\). Neural classifiers are often overconfident, and \(\hat\varphi\) divides by \(\hat\pi(1-\hat\pi)\). Clip or calibrate \(\hat\pi\) (e.g. to [0.01, 0.99]) and report how many units were clipped.</li>
+</ul>
+
+<h3>Stage 2 (the final regression): it depends on the kind of network</h3>
+<p>Theorem 1 covers linear smoothers. A network trained end to end is <b>not</b> one: its learned features depend on the \(Y\)s, so its prediction is not a fixed weighted sum of the outcomes. Four options, from best to least covered by the theory:</p>
+<div class="recipes">
+  <div class="recipe ok"><span class="tag">Covered by Theorem 1</span><h4>Classical smoother</h4><p>Local polynomial, splines, series or kernel ridge on \(\hat\varphi\). Theorems 1–2 apply as written. Use this when \(d\) is small or you have a few key effect modifiers.</p></div>
+  <div class="recipe ok"><span class="tag">Covered, given the features</span><h4>Frozen representation + ridge</h4><p>Learn a representation \(\Phi\) on the nuisance fold \(D_1\), e.g. the shared trunk of the TARNet you already trained. On \(D_2\), regress \(\hat\varphi\) on \(\Phi(X)\) with ridge. Given \(D_1\), \(\Phi\) is fixed, so this is a linear smoother with weights \(w_i(x) = \Phi(x)^\top(\Phi^\top\Phi + \lambda I)^{-1}\Phi(X_i)\).</p></div>
+  <div class="recipe mid"><span class="tag">Approximately covered</span><h4>Wide network, lazy training</h4><p>In the neural tangent kernel (NTK) regime (very wide, small learning rate, squared loss), training behaves like kernel regression, which is a linear smoother. But this is exactly the regime with <i>no</i> feature learning, so it gains little over kernel ridge.</p></div>
+  <div class="recipe no"><span class="tag">Not covered</span><h4>Network trained end to end on \(\hat\varphi\)</h4><p>Stability is plausible but unproved (Kennedy leaves it to future work), and Proposition 2 is specific to linear smoothers. For guarantees, look to orthogonal statistical learning (Foster &amp; Syrgkanis): global \(L_2\) bounds for ERM learners, at the price of a bound that is not doubly robust.</p></div>
+</div>
+
+<h3>What “oracle” means with a frozen representation</h3>
+<p>The oracle is defined relative to the <b>specified</b> second-stage learner (Remark 4 in the paper). With the frozen-\(\Phi\) recipe, oracle efficiency means you do as well as ridge on \(\Phi(X)\) would do with the true pseudo-outcome. Whether that is a good estimate of \(\tau\) depends on whether \(\Phi\) kept the effect modifiers. A representation trained to predict \(Y\) can discard directions where only the <i>effect</i> varies. If that is a risk, append raw covariates you suspect modify the effect to \(\Phi\).</p>
+
+<div class="fig">
+  <p class="fig-title">Frozen-representation DR-Learner with cross-fitting</p>
+  <svg viewBox="0 0 700 170" role="img" aria-label="Fold A trains TARNet and propensity net, giving mu-hat, pi-hat and a frozen representation Phi; fold B computes pseudo-outcomes and fits ridge of phi-hat on Phi(X); then swap folds and average">
+    <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <g fill="var(--bg)" stroke-width="2">
+      <rect x="8" y="20" width="200" height="92" rx="8" stroke="var(--t2)"/>
+      <rect x="250" y="20" width="200" height="92" rx="8" stroke="var(--t0)"/>
+      <rect x="492" y="20" width="200" height="92" rx="8" stroke="var(--t1)"/>
+    </g>
+    <g style="color:var(--muted)" stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ar2)"><path d="M208 66 H248"/><path d="M450 66 H490"/></g>
+    <text x="108" y="42" text-anchor="middle" class="tt">Fold A (train)</text>
+    <text x="108" y="62" text-anchor="middle">TARNet → μ̂₀, μ̂₁ and trunk Φ</text>
+    <text x="108" y="80" text-anchor="middle">propensity net → π̂ (clipped)</text>
+    <text x="108" y="98" text-anchor="middle">freeze everything</text>
+    <text x="350" y="42" text-anchor="middle" class="tt">Fold B: pseudo-outcomes</text>
+    <text x="350" y="62" text-anchor="middle">φ̂ᵢ from π̂, μ̂ on each unit</text>
+    <text x="350" y="80" text-anchor="middle">features Φ(Xᵢ), plus raw</text>
+    <text x="350" y="98" text-anchor="middle">effect modifiers if needed</text>
+    <text x="592" y="42" text-anchor="middle" class="tt">Fold B: ridge</text>
+    <text x="592" y="62" text-anchor="middle">regress φ̂ on Φ(X)</text>
+    <text x="592" y="80" text-anchor="middle">a linear smoother, given A</text>
+    <text x="592" y="98" text-anchor="middle" class="strong">→ τ̂_A(x)</text>
+    <text x="350" y="140" text-anchor="middle" class="strong">Swap A and B → τ̂_B(x). Final estimate τ̂ = (τ̂_A + τ̂_B) / 2</text>
+    <text x="350" y="160" text-anchor="middle">K folds work the same way</text>
+  </svg>
+</div>
+
+<details>
+  <summary>Sketch in PyTorch + scikit-learn</summary>
+<pre id="code">import numpy as np, torch
+from sklearn.linear_model import RidgeCV
+from sklearn.model_selection import KFold
+
+def pseudo_outcome(y, a, pi, mu0, mu1):
+    mu_a = np.where(a == 1, mu1, mu0)
+    return (a - pi) / (pi * (1 - pi)) * (y - mu_a) + mu1 - mu0
+
+def dr_learner_frozen(X, A, Y, fit_tarnet, fit_propensity, k=2, clip=0.01):
+    """fit_tarnet(X, A, Y) -> model with .mu0(X), .mu1(X), .trunk(X)
+       fit_propensity(X, A) -> model with .predict_proba(X)
+       Both are trained ONLY on the training fold."""
+    preds = np.zeros(len(Y)); stage2 = []
+    for train, test in KFold(k, shuffle=True, random_state=0).split(X):
+        net  = fit_tarnet(X[train], A[train], Y[train])
+        prop = fit_propensity(X[train], A[train])
+        with torch.no_grad():                       # frozen: no further training
+            pi  = np.clip(prop.predict_proba(X[test]), clip, 1 - clip)
+            mu0, mu1 = net.mu0(X[test]), net.mu1(X[test])
+            phi_feat = net.trunk(X[test])           # fixed features, chosen on train fold
+        phi_hat = pseudo_outcome(Y[test], A[test], pi, mu0, mu1)
+        ridge = RidgeCV(alphas=np.logspace(-3, 3, 13)).fit(phi_feat, phi_hat)
+        stage2.append((net, ridge))                 # tau_hat(x) = ridge.predict(net.trunk(x))
+    return stage2   # average ridge.predict(net.trunk(x)) over folds</pre>
+  <button class="copy" id="copyBtn" type="button">Copy code</button>
+</details>
+<p class="cap">RidgeCV picks \(\lambda\) with leave-one-out CV on the test fold, so the weights depend mildly on \(Y\). That is a common, small departure from a pure linear smoother. To be strict, choose \(\lambda\) on a further split. Libraries such as EconML’s <code>DRLearner</code> implement the same two-stage idea with a pluggable final model.</p>
+
+<div class="warnbox"><b>Rule of thumb.</b> Put the networks where the complexity is: the nuisances. Keep the final regression simple and stable. That matches the paper’s premise that \(\tau\) is usually simpler than \(\pi\) and \(\mu_a\), and it is the configuration the theorems actually cover.</div>
+
+<h2 id="open">8. What the paper does not prove</h2>
+<ul>
+  <li><b>Lower bounds.</b> Whether the Corollary 2 and 3 rates are minimax optimal, and whether the oracle threshold is necessary, are conjectures here. Later work by Kennedy, Balakrishnan, Robins &amp; Wasserman (<i>Annals of Statistics</i>, 2024) derives the minimax rate for CATE estimation.</li>
+  <li><b>Stability beyond linear smoothers.</b> Lasso, boosted trees and neural networks in Stage 2 are suspected stable but unproved.</li>
+  <li><b>Can a DR-Learner match lp-R</b> with specialised splitting and tuning? Open.</li>
+  <li><b>Dropping \(\alpha \ge \beta\)</b> for lp-R, perhaps via higher-order influence functions. Open.</li>
+  <li><b>Data-driven tuning</b> of the undersmoothed \(k\) and of \(h\). Left to future work.</li>
+</ul>
+
+<h2 id="takeaways">Key takeaways</h2>
+<ul>
+  <li>The <b>oracle</b> is the same regression run on the true pseudo-outcome. “Oracle efficient” means nuisance estimation costs nothing to first order.</li>
+  <li><b>Layer 1:</b> with sample splitting and a stable second stage, regression on estimated outcomes = oracle + smoothed first-stage bias. Noise from the first stage washes out under mere consistency.</li>
+  <li><b>Layer 2:</b> with the AIPW pseudo-outcome, that bias is (propensity error) × (outcome error). The DR-Learner is model-agnostic, needs no undersmoothing, and reaches the oracle under conditions weaker than the usual \(n^{-1/4}\) rule.</li>
+  <li><b>Layer 3:</b> a three-way-split, undersmoothed local-polynomial R-Learner reaches the oracle when \(s \ge \frac{d/4}{1+d/2\gamma}\), conjectured to be the true limit.</li>
+  <li><b>Neural networks:</b> use them freely for nuisances (cross-fit, clip \(\hat\pi\)). In Stage 2 use a linear smoother, e.g. ridge on a representation frozen from the nuisance fold, to stay inside the theory.</li>
+</ul>
+
+<h2>References</h2>
+<ul>
+  <li>Kennedy, E. H. (2023). Towards optimal doubly robust estimation of heterogeneous causal effects. <i>Electronic Journal of Statistics</i> 17(2), 3008–3049. <a href="https://arxiv.org/abs/2004.14497">arXiv:2004.14497</a> · <a href="https://projecteuclid.org/journals/electronic-journal-of-statistics/volume-17/issue-2/Towards-optimal-doubly-robust-estimation-of-heterogeneous-causal-effects/10.1214/23-EJS2157.full">Project Euclid</a></li>
+  <li>Kennedy, Balakrishnan, Robins &amp; Wasserman (2024). Minimax rates for heterogeneous causal effect estimation. <i>Annals of Statistics</i>.</li>
+  <li>Nie &amp; Wager (2021). Quasi-oracle estimation of heterogeneous treatment effects (R-Learner).</li>
+  <li>Foster &amp; Syrgkanis (2019). Orthogonal statistical learning.</li>
+</ul>
+</main>
+
+<script>
+{
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const NS = 'http://www.w3.org/2000/svg';
+
+  // linear smoother figure: kernel weights around x0
+  {
+    const xs = [52, 95, 128, 170, 214, 250, 290, 322, 360, 392, 430, 468, 505, 548, 590, 632];
+    const ys = [70, 95, 60, 85, 110, 75, 95, 62, 88, 70, 100, 66, 90, 58, 82, 72];
+    const x0 = 345, h = 150, K = u => Math.abs(u) < 1 ? 0.75 * (1 - u * u) : 0;
+    const k = xs.map(x => K((x - x0) / h)), tot = k.reduce((a, b) => a + b, 0);
+    let g = '';
+    xs.forEach((x, i) => {
+      const w = k[i] / tot, bh = w * 380;
+      if (bh > 0) g += `<rect x="${x - 6}" y="${150 - bh}" width="12" height="${bh}" fill="var(--t1)" opacity=".75"/>`;
+      g += `<line x1="${x}" x2="${x}" y1="${ys[i] + 5}" y2="${bh > 0 ? 150 - bh : 150}" stroke="var(--line)" stroke-dasharray="2 3"/>`;
+      g += `<circle cx="${x}" cy="${ys[i]}" r="5" fill="${bh > 0 ? 'var(--fg)' : 'var(--muted)'}" opacity="${bh > 0 ? 1 : .45}"/>`;
+    });
+    document.getElementById('lsPts').innerHTML = g;
+    let d = '';
+    for (let x = 30; x <= 660; x += 4) d += (x === 30 ? 'M' : 'L') + x + ',' + (150 - K((x - x0) / h) / tot * 380).toFixed(1);
+    document.getElementById('lsK').setAttribute('d', d);
+  }
+
+  // motivating example: Györfi piecewise polynomial
+  const mu = x => x < -0.5 ? (x + 2) ** 2 / 2 : x < 0 ? x / 2 + 0.875 : x <= 0.5 ? -5 * ((x - 0.2) ** 2) + 1.075 : x + 0.125;
+  const wig = x => 0.12 * Math.sin(9 * x + 1) * (x < 0 ? 1.2 : 0.6) + 0.07 * Math.sin(23 * x) + (x > 0.4 ? 0.06 : 0) - (x < -0.6 ? 0.05 : 0);
+  function drawMotiv() {
+    const svg = document.getElementById('motiv'), W = 680, H = 220, L = 44, R = 12, T = 12, B = 28;
+    const sx = x => L + (x + 1) / 2 * (W - L - R);
+    const sy = y => T + (1.75 - y) / 2.35 * (H - T - B);
+    let s = '';
+    [-0.5, 0, 0.5, 1, 1.5].forEach(v => { s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="${css('--line')}"/><text x="${L - 6}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`; });
+    [-1, -0.5, 0, 0.5, 1].forEach(v => { s += `<text x="${sx(v)}" y="${H - 8}" text-anchor="middle">${v}</text>`; });
+    const path = f => { let d = ''; for (let i = 0; i <= 300; i++) { const x = -1 + 2 * i / 300; d += (i ? 'L' : 'M') + sx(x).toFixed(1) + ',' + sy(f(x)).toFixed(1); } return d; };
+    s += `<path d="${path(mu)}" fill="none" stroke="${css('--muted')}" stroke-width="2.5"/>`;
+    s += `<path d="${path(() => 0)}" fill="none" stroke="${css('--acc')}" stroke-width="2.5"/>`;
+    s += `<path d="${path(wig)}" fill="none" stroke="${css('--warn')}" stroke-width="2" stroke-dasharray="5 3"/>`;
+    s += `<text x="${sx(-0.97)}" y="${sy(1.55)}">mostly controls (π = 0.1)</text><text x="${sx(0.97)}" y="${sy(1.55)}" text-anchor="end">mostly treated (π = 0.9)</text>`;
+    svg.innerHTML = s;
+  }
+
+  // rate chart
+  const dS = document.getElementById('dS'), gS = document.getElementById('gS');
+  const svgR = document.getElementById('rate');
+  function drawRate() {
+    const d = +dS.value, g = +gS.value;
+    document.getElementById('dO').value = d; document.getElementById('gO').value = g;
+    const W = 680, H = 320, L = 48, R = 14, T = 14, B = 40;
+    const orc = g / (2 * g + d);
+    const sDR = (d / 2) / (1 + d / g), sLP = (d / 4) / (1 + d / (2 * g));
+    const smax = Math.max(sDR * 1.35, 1);
+    const ymax = Math.min(0.5, Math.ceil((orc * 1.15) * 20) / 20 + 0.0001);
+    const sx = s => L + s / smax * (W - L - R), sy = y => T + (1 - y / ymax) * (H - T - B);
+    const curves = [
+      ['--warn', s => s / (2 * s + d)],
+      ['--acc', s => 2 * s / (2 * s + d)],
+      ['--t2', s => 3 * s / (2 * s + d * (1 + s / g))],
+      ['--t1', s => 2 * s / d],
+    ];
+    let o = '';
+    const step = ymax > 0.3 ? 0.1 : 0.05;
+    for (let y = 0; y <= ymax + 1e-9; y += step) o += `<line x1="${L}" x2="${W - R}" y1="${sy(y)}" y2="${sy(y)}" stroke="${css('--line')}"/><text x="${L - 6}" y="${sy(y) + 4}" text-anchor="end">${y.toFixed(2)}</text>`;
+    const xs = smax > 12 ? 5 : smax > 5 ? 2 : smax > 2.5 ? 1 : 0.5;
+    for (let s = 0; s <= smax + 1e-9; s += xs) o += `<text x="${sx(s)}" y="${H - B + 16}" text-anchor="middle">${+s.toFixed(1)}</text>`;
+    o += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">nuisance smoothness s (α = β = s)</text>`;
+    o += `<text x="12" y="${T + 4}" transform="rotate(-90 12 ${T + 4})" text-anchor="end">rate exponent r in n^(−r)</text>`;
+    o += `<line x1="${L}" x2="${W - R}" y1="${sy(orc)}" y2="${sy(orc)}" stroke="${css('--muted')}" stroke-width="2" stroke-dasharray="6 4"/>`;
+    o += `<text x="${W - R - 4}" y="${sy(orc) - 6}" text-anchor="end" class="strong">oracle ${orc.toFixed(3)}</text>`;
+    curves.forEach(([c, f]) => {
+      let p = '';
+      for (let i = 0; i <= 240; i++) { const s = smax * i / 240; p += (i ? 'L' : 'M') + sx(s).toFixed(1) + ',' + sy(Math.min(orc, f(s))).toFixed(1); }
+      o += `<path d="${p}" fill="none" stroke="${css(c)}" stroke-width="2.4"/>`;
+    });
+    o += `<circle cx="${sx(sDR)}" cy="${sy(orc)}" r="5" fill="${css('--acc')}"/><circle cx="${sx(sLP)}" cy="${sy(orc)}" r="5" fill="${css('--t1')}"/>`;
+    o += `<text x="${sx(sLP)}" y="${sy(orc) + 20}" text-anchor="middle" style="fill:${css('--t1')}">${sLP.toFixed(2)}</text>`;
+    o += `<text x="${sx(sDR)}" y="${sy(orc) + 20}" text-anchor="middle" style="fill:${css('--acc')}">${sDR.toFixed(2)}</text>`;
+    svgR.innerHTML = o;
+    document.getElementById('rateCap').textContent =
+      `With d = ${d} and γ = ${g}: the oracle rate is n^(−${orc.toFixed(3)}). The DR-Learner reaches it once s ≥ ${sDR.toFixed(2)}. ` +
+      `The lp-R-Learner needs only s ≥ ${sLP.toFixed(2)}, with or without a known density. For comparison, root-n ATE estimation needs s ≥ ${(d / 4).toFixed(2)} (the minimax threshold) or s ≥ ${(d / 2).toFixed(2)} with a standard doubly robust estimator. ` +
+      `Plug-in reaches the oracle only when s ≥ γ, i.e. when the nuisances are as smooth as τ. Below the dots, the curves are upper bounds from the paper, not proven minimax rates.`;
+  }
+  dS.addEventListener('input', drawRate); gS.addEventListener('input', drawRate);
+
+  const draw = () => { drawMotiv(); drawRate(); };
+  draw();
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  mq.addEventListener && mq.addEventListener('change', draw);
+  const themeObs = new MutationObserver(draw);
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  document.getElementById('copyBtn').addEventListener('click', async e => {
+    try { await navigator.clipboard.writeText(document.getElementById('code').textContent); e.target.textContent = 'Copied'; }
+    catch { e.target.textContent = 'Copy failed: select the text instead'; }
+    setTimeout(() => { e.target.textContent = 'Copy code'; }, 1800);
+  });
+}
+</script>
+</body>
+</html>
