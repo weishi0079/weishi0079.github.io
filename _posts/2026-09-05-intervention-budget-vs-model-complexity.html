@@ -315,7 +315,7 @@ excerpt: "A value model can predict success well and still decide badly. On long
     });
   }
   btn.hidden=false;btn.addEventListener('click',play);
-  // With reduced motion, keep the finished drawing and only play on request.
+  /* With reduced motion, keep the finished drawing and only play on request. */
   if(!window.IntersectionObserver||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   frame(0);
   var io=new IntersectionObserver(function(es){
