@@ -52,6 +52,8 @@ html:not(.flight) .panel h2{margin-bottom:18px}
 .flight #prev{left:10px;flex-direction:row-reverse}.flight #next{right:10px}.flight #next::after{transform:rotate(135deg)}
 .flight .turn:hover{color:var(--ink)}
 .flight #home,.flight #home.on{width:min(860px,calc(100vw - 40px));pointer-events:none;text-align:center;text-shadow:0 1px 14px #0b1420cc}
+.flight .panel,.flight .panel *{touch-action:pinch-zoom}
+.flight .panel a,.flight .panel img{-webkit-user-drag:none}
 .flight .panel{--c:22px;display:flex;flex-direction:column;max-height:58vh;max-height:58dvh}
 /* The cut corners live on a backing layer: a clip-path on the panel itself makes browsers miss clicks on its links in 3D */
 .flight .panel::before{content:"";position:absolute;z-index:-1;inset:0;border:1px solid #aeb4ec8c;

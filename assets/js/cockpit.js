@@ -175,14 +175,46 @@ function buildScene(T) {
   const trees = [card(trio, 35, -12, 25, 27, 50), card(lone, -99, -8, 23, 25, 56), card(pair, 124, -9, 27, 29, 52), card(lone, 170, -7, 19, 21, 60)];
   trees.forEach((m, i) => { if (i === 3) m.scale.x = -1; m.material.side = T.DoubleSide });
 
-  // A transport crossing the night sky with its running lights on
-  const plane = texture(512, 160);
-  (g => {
-    shape(g, [[20, 74], [200, 56], [312, 56], [492, 92], [488, 98], [310, 86], [290, 106], [222, 106], [200, 84], [22, 80]], '#0a1018'); g.fillStyle = '#0a1018'; for (let i = 0; i < 6; i++) g.fillRect(196 + i * 22, 44, 12, 16);
-    for (const [x, y, c] of [[14, 74, '80,255,110'], [470, 84, '235,245,255'], [498, 95, '255,50,70']]) { const q = g.createRadialGradient(x, y, 0, x, y, 13); q.addColorStop(0, `rgba(${c},1)`); q.addColorStop(.25, `rgba(${c},.8)`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.fillRect(x - 13, y - 13, 26, 26) }
-    plane.tex.needsUpdate = true;
-  })(plane.g);
-  const flyer = card(plane.tex, 0, 0, 7, 2.2, 95);
+  // Two mobile suits crossing the night sky: only the thruster lights and the trails they leave can be seen
+  const PASS = 13, GAP = 6, TRAIL = 5.5, KNOTS = 110, FAR = 95, ease = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) };
+  const course = (i, n, u) => {                              // pass i, suit n, u from 0 to 1: a long sweep with one hard climb or dive
+    const r = i * 2.4, way = i % 2 ? -1 : 1, turn = .42 + .12 * Math.sin(r * 1.7);
+    const az = way * (-60 + 120 * u + 7 * Math.sin(u * 5 + r)) * DEG;
+    const el = (22.5 + 1.6 * Math.sin(u * 4 + r) + 4.5 * way * (ease(turn, turn + .13, u) - .5) + (n ? 1.8 * Math.sin(u * 10 + r) : 0) - 13 * (az / DEG / 60) ** 2) * DEG;   // above the name ahead, lower to the sides
+    return new T.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(FAR);
+  };
+  const suits = [[0, '150,200,255', .9], [1.5, '255,150,165', .62]].map(([late, rgb, power], n) => {
+    const col = rgb.split(',').map(Number), geo = new T.BufferGeometry(), pos = new Float32Array(KNOTS * 6), info = new Float32Array(KNOTS * 6), index = [];
+    for (let i = 0; i < KNOTS - 1; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('info', new T.BufferAttribute(info, 3)); geo.setIndex(index);
+    const tint = { value: new T.Vector3(...col.map(c => c / 255)) }, show = { value: 0 };
+    const trail = new T.Mesh(geo, new T.ShaderMaterial({
+      uniforms: { tint, show }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+      vertexShader: 'attribute vec3 info;varying vec3 v;void main(){v=info;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: `uniform vec3 tint;uniform float show;varying vec3 v;void main(){float q=v.x*v.x,edge=1.-smoothstep(.7,1.,abs(v.x));
+        float haze=exp(-q*7.)*pow(1.-v.y,1.7)*.34,core=exp(-q*70.)*pow(1.-v.y,3.)*.8,hot=exp(-q*16.)*exp(-v.y*26.);
+        gl_FragColor=vec4((mix(tint*tint,vec3(.42,.40,.80),v.y)*haze+tint*core+vec3(1.)*hot)*v.z*edge*show,1.);}`
+    }));
+    trail.frustumCulled = false; trail.renderOrder = -.6; outer.add(trail);
+    const { g, tex } = texture(256, 256), spot = (x, y, r, a, sx = 1, sy = 1) => { const q = g.createRadialGradient(0, 0, 0, 0, 0, r); q.addColorStop(0, `rgba(255,255,255,${a})`); q.addColorStop(.12, `rgba(${rgb},${a * .8})`); q.addColorStop(.4, `rgba(${rgb},${a * .18})`); q.addColorStop(1, `rgba(${rgb},0)`); g.save(); g.translate(x, y); g.scale(sx, sy); g.fillStyle = q; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.restore() };
+    spot(128, 128, 120, .55); spot(128, 128, 34, 1); spot(128, 128, 126, .8, 1, .025); spot(128, 128, 70, .5, .03, 1); tex.needsUpdate = true;
+    const size = 2 * FAR * Math.tan(1.9 * DEG) * (n ? .75 : 1), head = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, blending: T.AdditiveBlending }));
+    head.renderOrder = -.59; outer.add(head);
+    const heat = x => ease(0, 1.8, x) * (1 - ease(PASS - 2, PASS, x)) * power;
+    return (t, on) => {
+      t += 5 - late; const cycle = PASS + GAP, i = Math.floor(t / cycle), now = t - i * cycle;
+      const p = new T.Vector3(), q = new T.Vector3(), side = new T.Vector3();
+      for (let k = 0; k < KNOTS; k++) {
+        const f = k / (KNOTS - 1), age = f * f * TRAIL, born = now - age;    // knots bunch up behind the light, where the curve matters most
+        p.copy(course(i, n, born / PASS)); q.copy(course(i, n, (born + .05) / PASS)).sub(p);
+        side.crossVectors(p, q).normalize().multiplyScalar(FAR * (.0035 + .0085 * Math.sqrt(f)));
+        const h = heat(born) * (.88 + .12 * Math.sin((born + i) * 21));
+        for (const e of [0, 1]) { const o = (k * 2 + e) * 3, d = e ? 1 : -1; pos[o] = p.x + side.x * d; pos[o + 1] = p.y + side.y * d; pos[o + 2] = p.z + side.z * d; info[o] = d; info[o + 1] = age / TRAIL; info[o + 2] = h }
+      }
+      geo.attributes.position.needsUpdate = geo.attributes.info.needsUpdate = true; show.value = on;
+      head.position.copy(course(i, n, now / PASS)); head.lookAt(0, 0, 0); head.material.opacity = on * heat(now) * (.9 + .1 * Math.sin(t * 33)); head.visible = head.material.opacity > .002;
+    };
+  });
 
   // The cockpit faces forward and stays put; the pilot's head turns inside it.
   const LAV = '#b4c4f4', BLUE = '#7fb4ff', TEAL = '#8fd0d6', PINK = '#ee9a9c', PLATE = '#3d6f96';
@@ -190,27 +222,32 @@ function buildScene(T) {
   const mirror = f => { f(-1); f(1) };
 
   /* Markings on the monitor wall: strokes and fills built as one mesh on a sphere, so they stay sharp at any angle */
-  const WALL = .48, GLASS = .42;                             // strength of the markings on the wall and on the displays
+  const WALL = .62, GLASS = .56;                             // strength of the markings on the wall and on the displays
   const V3 = T.Vector3, RAD = 3;
   let ink = null, labels = [];
   const mark = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, side: T.DoubleSide, depthWrite: false });
   function makeWall(kx) {
     const P = [], C = [], tint = new T.Color();
     const vert = (v, a) => { P.push(v.x * RAD, v.y * RAD, v.z * RAD); C.push(tint.r, tint.g, tint.b, a) };
-    const line = (map, pts, w, col, a) => {                  // w in radians
+    const line = (map, pts, w, col, a) => {                  // w in radians; one mitred ribbon, so corners stay crisp
       tint.set(col);
+      const v = [], shut = pts.length > 2 && pts[0] === pts[pts.length - 1];
       for (let i = 1; i < pts.length; i++) {
         const A = pts[i - 1], B = pts[i], n = Math.max(1, Math.ceil(map(...A).angleTo(map(...B)) / .06));
-        for (let j = 0; j < n; j++) {
-          const at = t => map(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t);
-          const p = at(j / n), q = at((j + 1) / n), dir = q.clone().sub(p), side = p.clone().cross(dir).normalize().multiplyScalar(w / 2);
-          if (n === 1 && pts.length > 2) { dir.setLength(w * .3); p.sub(dir); q.add(dir) }
-          const a1 = p.clone().add(side), a2 = p.clone().sub(side), b1 = q.clone().add(side), b2 = q.clone().sub(side);
-          for (const v of [a1, a2, b1, b1, a2, b2]) vert(v, a);
-        }
+        for (let j = 0; j < n; j++) v.push(map(A[0] + (B[0] - A[0]) * j / n, A[1] + (B[1] - A[1]) * j / n));
+      }
+      v.push(map(...pts[pts.length - 1]));
+      const N = v.length - 1, side = v.slice(1).map((q, i) => v[i].clone().cross(q.clone().sub(v[i])).normalize());
+      const off = v.map((_, i) => {
+        const p = side[i ? i - 1 : shut ? N - 1 : 0], q = side[i < N ? i : shut ? 0 : N - 1], m = p.clone().add(q).normalize();
+        return m.multiplyScalar(w / 2 / Math.max(.4, m.dot(p)));
+      });
+      for (let i = 0; i < N; i++) {
+        const a1 = v[i].clone().add(off[i]), a2 = v[i].clone().sub(off[i]), b1 = v[i + 1].clone().add(off[i + 1]), b2 = v[i + 1].clone().sub(off[i + 1]);
+        for (const q of [a1, a2, b1, b1, a2, b2]) vert(q, a);
       }
     };
-    const fill = (map, pts, col, a) => { tint.set(col); const v = pts.map(p => map(...p)); for (let i = 2; i < v.length; i++) [v[0], v[i - 1], v[i]].forEach(q => vert(q, a)) };
+    const fill = (map, pts, col, a) => { tint.set(col); a *= .62; const v = pts.map(p => map(...p)); for (let i = 2; i < v.length; i++) [v[0], v[i - 1], v[i]].forEach(q => vert(q, a)) };
     const ring = (map, pts, w, col, a) => line(map, [...pts, pts[0]], w, col, a);
     // Flat drawing plane tangent to the wall at a bearing and elevation, y down
     const plane = (az, la, k) => {
@@ -220,13 +257,13 @@ function buildScene(T) {
     const polar = (az, la) => { az *= DEG; la *= DEG; return new V3(Math.sin(az) * Math.cos(la), Math.sin(la), -Math.cos(az) * Math.cos(la)) };
     const chev = (map, x, y, w, h, t, col, a) => line(map, [[x - w, y - h], [x, y], [x + w, y - h]], t, col, a);
     const text = (str, dir, size, col = '#c3ccf6', a = .9) => {
-      const { c, g, tex } = texture(1024, 128), m = new T.Mesh(new T.PlaneGeometry(size * 16 * RAD, size * 2 * RAD), new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: a, depthWrite: false }));
+      const { c, g, tex } = texture(1024, 128); tex.generateMipmaps = false; tex.minFilter = T.LinearFilter; const m = new T.Mesh(new T.PlaneGeometry(size * 16 * RAD, size * 2 * RAD), new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: a, depthWrite: false }));
       m.position.copy(dir).multiplyScalar(RAD * .99); m.lookAt(0, 0, 0); m.userData.a = a; scene.add(m);
       const draw = () => { g.clearRect(0, 0, c.width, c.height); g.fillStyle = col; g.font = wide(58); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(str, 512, 64); tex.needsUpdate = true };
       draw(); labels.push({ m, draw, tex });
     };
     labels.forEach(({ m, tex }) => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); tex.dispose() }); labels = [];
-    const w1 = .0016, w2 = .0028, w3 = .0044;
+    const w1 = .0011, w2 = .0018, w3 = .0030;
 
     // ---- Ahead. x is distance from the centre line, y runs down; 186 is the aiming height
     const U = 2 * Math.tan(FOV / 2 * DEG) / 1110;
@@ -251,11 +288,13 @@ function buildScene(T) {
       // Overlapping plates climbing the wall outside the ladder
       for (let i = 0, y = -130; y < 1180; y += 56, i++) {
         const c = lx(y) + (i % 2 ? 82 : 116), h = 25, w = 56, t = -8 + (y > 700 ? 6 : 0);
-        fill(F, [[c - w, y - h + 8 - t], [c - w + 12, y - h - t], [c + w - 10, y - h + 6 + t], [c + w, y + t], [c + w - 8, y + h + t], [c - w + 4, y + h - t - 4]], PLATE, .30);
+        const slab = [[c - w, y - h + 8 - t], [c - w + 12, y - h - t], [c + w - 10, y - h + 6 + t], [c + w, y + t], [c + w - 8, y + h + t], [c - w + 4, y + h - t - 4]];
+        fill(F, slab, PLATE, .24); ring(F, slab, w1, '#6f9cc4', .42);
         if (i % 3 === 1) line(F, [[c - w, y - t], [c + w, y + t]], w1, '#02060c', .35);
       }
       for (const [x, y] of [[885, 405], [860, 945], [900, 165]]) {
-        fill(F, [[x - 92, y - 18], [x - 70, y - 46], [x + 88, y - 2], [x + 92, y + 28], [x - 80, y + 46], [x - 92, y + 14]], PLATE, .26);
+        const slab = [[x - 92, y - 18], [x - 70, y - 46], [x + 88, y - 2], [x + 92, y + 28], [x - 80, y + 46], [x - 92, y + 14]];
+        fill(F, slab, PLATE, .22); ring(F, slab, w1, '#6f9cc4', .42);
         line(F, [[x - 88, y], [x + 88, y + 12]], w1, '#02060c', .35); line(F, [[x - 20, y - 18], [x + 6, y - 14]], w2, '#02060c', .4);
       }
       for (let i = 0, x = 226; x < 640; i++, x += 9 + i * 4.6) line(F, [[x, 233], [x + 36, 213]], w2, TEAL, .8 - i * .03);
@@ -307,7 +346,8 @@ function buildScene(T) {
       const S = plane(k * 90 * DEG, -3 * DEG, Math.tan(20 * DEG) / 232), at = (r, a) => [Math.cos(a) * r, Math.sin(a) * r];
       for (let i = 0; i < 44; i++) {
         const a = i * 2 * Math.PI / 44, h = Math.PI / 44 * .84, o = i % 2 ? 4 : -4, hot = [0, 5, 11, 16, 22, 27, 33, 38].includes(i);
-        fill(S, [at(216 + o, a - h * .75), at(238 + o, a - h), at(247 + o, a - h * .5), at(247 + o, a + h * .5), at(238 + o, a + h), at(216 + o, a + h * .75)], hot ? '#7fa3d4' : PLATE, hot ? .62 : .42);
+        const cell = [at(216 + o, a - h * .75), at(238 + o, a - h), at(247 + o, a - h * .5), at(247 + o, a + h * .5), at(238 + o, a + h), at(216 + o, a + h * .75)];
+        fill(S, cell, hot ? '#7fa3d4' : PLATE, hot ? .55 : .32); ring(S, cell, w1, hot ? LAV : '#6f9cc4', hot ? .7 : .42);
         if (hot && i % 11) { ring(S, [at(258, a - .05), at(296, a - .035), at(304, a), at(296, a + .035), at(258, a + .05)], w1, LAV, .8); fill(S, [at(260, a - .045), at(294, a - .03), at(300, a), at(294, a + .03), at(260, a + .045)], '#7fa3d4', .35); line(S, [at(310, a), at(326, a)], w1, LAV, .6) }
       }
       const circ = (r, n = 48) => [...Array(n + 1)].map((_, i) => at(r, i * 2 * Math.PI / n));
@@ -358,7 +398,6 @@ function buildScene(T) {
   const spill = new T.PointLight(0x7a6cff, .55, 1.6); spill.position.set(0, -.38, -.62); seat.add(spill);
   const std = (color, roughness = .65, metalness = .2) => new T.MeshStandardMaterial({ color, roughness, metalness });
   const frameM = std(0x20231f, .7), dark = std(0x23262b), mid = std(0x3a3e42), black = std(0x090a0d, .85);
-  const redLamp = new T.MeshBasicMaterial({ color: 0xff0600 });
   const add = (g, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m };
   const block = (w, h, d, c = .012, hole) => {               // chamfered block, centred; hole: [width, height, dy]
     const s = new T.Shape(), b = Math.min(.005, d / 4), x = w / 2 - b, y = h / 2 - b;
@@ -398,23 +437,52 @@ function buildScene(T) {
     bumpMap: paint(512, 128, '#909090', (g, w, h) => speck(g, w, h, 5000, .22), false), bumpScale: .9, roughness: .5, metalness: .55
   });
   const grip = fin({ color: 0x111319, roughness: .78, metalness: .05, bumpMap: paint(256, 256, '#202020', (g, w, h) => { g.fillStyle = '#e8e8e8'; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.beginPath(); g.arc((x + (y % 2) / 2 + .25) * 16, (y + .5) * 16, 5, 0, 7); g.fill() } }, false), bumpScale: 2 });
-  const tread = (g, w, h, ink) => { g.strokeStyle = ink; g.lineWidth = 7; g.lineCap = 'round'; for (let y = 0; y < 17; y++) for (let x = 0; x < 11; x++) { const u = (x + .5) * w / 11, v = (y + .5) * h / 17, d = (x + y) % 2 ? 1 : -1; g.beginPath(); g.moveTo(u - 13, v - 9 * d); g.lineTo(u + 13, v + 9 * d); g.stroke() } };
-  const plateMat = fin({
-    map: paint(512, 820, '#30353e', (g, w, h) => { tread(g, w, h, '#4b515d'); speck(g, w, h, 7000, .16); const q = g.createRadialGradient(w / 2, h * .42, 20, w / 2, h * .42, w * .62); q.addColorStop(0, '#9aa3b448'); q.addColorStop(1, '#9aa3b400'); g.fillStyle = q; g.fillRect(0, 0, w, h); scratch(g, w, h, 170, .34, 90) }),
-    bumpMap: paint(512, 820, '#404040', (g, w, h) => { tread(g, w, h, '#f0f0f0'); speck(g, w, h, 4000, .12) }, false), bumpScale: 3.5, roughness: .62, metalness: .45, envMapIntensity: .55
+  // Pedal plates: an outline and a side profile swept from toe to heel, with chamfered long edges
+  const plan = [[-.150, .052, .052], [-.118, .096, .086], [-.020, .092, .078], [.050, .068, .064], [.115, .068, .064], [.150, .044, .044]];
+  const span = (z, outer) => { for (let i = 1; i < plan.length; i++) if (z <= plan[i][0] + 1e-6) { const a = plan[i - 1], b = plan[i], c = outer ? 1 : 2; return a[c] + (b[c] - a[c]) * (z - a[0]) / (b[0] - a[0]) } return .044 };
+  const sag = z => 3.6 * Math.max(0, -z - .055) ** 2 + 5 * Math.max(0, z - .095) ** 2;
+  const loft = (l, r, y, z0, z1, t, b) => {
+    const zs = [...Array(25)].map((_, i) => z0 + (z1 - z0) * i / 24).concat(plan.map(p => p[0]).filter(z => z > z0 && z < z1)).sort((a, c) => a - c), n = zs.length, P = [], uv = [], I = [];
+    const ringOf = z => { const a = l(z), c = r(z), h = y(z); return [[a, h - t], [a, h - b], [a + b, h], [c - b, h], [c, h - b], [c, h - t]].map(([x, v]) => [x, v, z]) };
+    const put = v => { P.push(...v); uv.push(v[0] / .2 + .5, v[2] / .3 + .5); return P.length / 3 - 1 }, rows = zs.map(ringOf);
+    for (let e = 0; e < 6; e++) { const at = P.length / 3; rows.forEach(q => { put(q[e]); put(q[(e + 1) % 6]) }); for (let i = 0; i < n - 1; i++) { const a = at + i * 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) } }
+    for (const end of [0, 1]) { const at = P.length / 3; rows[end * (n - 1)].forEach(put); for (let i = 1; i < 5; i++) I.push(at, at + i + (end ? 1 : 0), at + i + (end ? 0 : 1)) }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(I); geo.computeVertexNormals(); return geo;
+  };
+  const alloy = fin({ color: 0x4a5164, roughness: .36, metalness: .78 }), edge = new T.MeshBasicMaterial({ color: 0x3a3f66 }), neon = new T.MeshBasicMaterial({ color: 0x8c94ee });
+  const comb = (g, w, h, ink, q, lw) => { g.strokeStyle = ink; g.lineWidth = lw; for (let y = 0, j = 0; y < h + q; y += q * 1.5, j++) for (let x = j % 2 * q * .866; x < w + q; x += q * 1.732) { g.beginPath(); for (let i = 0; i < 6; i++) g.lineTo(x + q * .86 * Math.sin(i * Math.PI / 3), y + q * .86 * Math.cos(i * Math.PI / 3)); g.closePath(); g.stroke() } };
+  const pad = fin({
+    map: paint(1024, 1536, '#12141d', (g, w, h) => { comb(g, w, h, '#2d3350', 24, 3); speck(g, w, h, 5000, .06) }),
+    bumpMap: paint(1024, 1536, '#606060', (g, w, h) => comb(g, w, h, '#f0f0f0', 24, 6), false), bumpScale: 2, roughness: .5, metalness: .35
   });
   const ringGeo = (q, t) => new T.TorusGeometry(q, t, 10, 56).rotateX(Math.PI / 2);
+  // Status lamp: a row of small cells behind smoked glass, sunk in a dark slot, brightest in the middle
+  const cells = texture(1024, 64);
+  { const g = cells.g; g.fillStyle = '#0b0a14'; g.fillRect(0, 0, 1024, 64);
+    for (let i = 0; i < 25; i++) { const x = 20 + i * 39.6, d = Math.abs(i - 12) / 12, a = .10 + .72 * Math.pow(1 - d, 1.6), q = g.createLinearGradient(0, 14, 0, 50); q.addColorStop(0, `rgba(190,92,104,${a})`); q.addColorStop(.5, `rgba(238,140,142,${a})`); q.addColorStop(1, `rgba(150,66,92,${a})`); g.fillStyle = q; g.beginPath(); g.moveTo(x + 7, 14); g.lineTo(x + 33, 14); g.lineTo(x + 26, 50); g.lineTo(x, 50); g.fill() }
+    cells.tex.needsUpdate = true }
+  const cellMat = new T.MeshBasicMaterial({ map: cells.tex, color: 0xb8b0c0 });
+  const lamp = (g, w, x, y, z, ry = 0) => {
+    const q = new T.Group(); q.position.set(x, y, z); q.rotation.y = ry; g.add(q);
+    add(q, block(w, .019, .007, .004, [w - .014, .008]), gun, 0, 0, .001); add(q, new T.PlaneGeometry(w - .012, .010), cellMat, 0, 0, .0008);
+  };
   // Displays hang from the top edge of the main screen, tilted back toward the pilot
   const DW = .76, con = new T.Group(); con.rotation.x = -.50; seat.add(con);
   add(con, block(DW, .61, .035, .03, [.694, .539, .005]), frameM, 0, -.305, -.02);
   add(con, block(.27, .012, .014, .004), black, 0, -.006, .002);
   // The screen is glass: the sea shows through it, and the windows float on a second pane in front
-  const pane = (tex, w, h) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide })); m.renderOrder = 2; return m };
-  const main = texture(1440, 1120), over = texture(1440, 1120);
+  const pane = (tex, w, h) => {
+    const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+    mat.onBeforeCompile = q => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', 'diffuseColor*=texture2D(map,vMapUv,-.7);') };   // favour the sharper mip level
+    const m = new T.Mesh(new T.PlaneGeometry(w, h), mat); m.renderOrder = 2; return m;
+  };
+  const HD = 2, LIVE = [170, 660];                           // texture scale; top and height of the strip that keeps changing
+  const main = texture(1440 * HD, 1120 * HD), over = texture(1440 * HD, 1120 * HD), live = texture(1440 * HD, LIVE[1] * HD);
   const back = pane(main.tex, .70, .5444), front = pane(over.tex, .70, .5444);
   back.position.set(0, -.300, .0005); front.position.set(0, -.300, .020); front.renderOrder = 3; con.add(back, front);
-  add(con, block(.17, .011, .012, .003), redLamp, 0, -.588, .004);
-  const aux = texture(720, 560);
+  const now3d = pane(live.tex, .70, .5444 * LIVE[1] / 1120); now3d.position.set(0, -.300 + .5444 * (.5 - (LIVE[0] + LIVE[1] / 2) / 1120), .001); now3d.renderOrder = 2.5; con.add(now3d);
+  lamp(con, .20, 0, -.5895, -.0025);
+  const aux = texture(720 * HD, 560 * HD);
   mirror(k => {
     const pod = new T.Group(); pod.position.set(k * .535, -.44, .012); pod.rotation.y = -k * .16; con.add(pod);
     add(pod, block(.29, .235, .03, .016, [.248, .192]), frameM, 0, 0, -.02);
@@ -449,37 +517,48 @@ function buildScene(T) {
       add(b, new T.LatheGeometry(dish, 40), lens);
     }
     for (const a of [.95, -.95, 3.14]) { const b = seatOn(a, .62, .0004); add(b, new T.CylinderGeometry(.0026, .0026, .0016, 20), steel); add(b, new T.BoxGeometry(.0038, .0004, .0007), rubber, 0, .0009, 0, 0, a) }
-    // Pedal: hinged steel tray, worn tread plate, rubber bars, toe lip and heel stop
+    // Pedal: two curved alloy plates on a carrier, hex-cell pads, light lines in the joints, a servo underneath
     const ped = new T.Group(); ped.position.set(k * .19, -1.10, -.615); ped.rotation.x = .35; seat.add(ped);
-    const lay = -Math.PI / 2;
-    add(ped, block(.196, .034, .30, .010), dark, 0, -.022, 0); add(ped, block(.176, .012, .27, .004), gun, 0, 0, 0);
-    add(ped, new T.PlaneGeometry(.152, .243), plateMat, 0, .0066, 0, lay);
-    add(ped, block(.176, .270, .009, .012, [.150, .242]), gun, 0, .0085, 0, lay); add(ped, block(.158, .250, .004, .001, [.150, .242]), steel, 0, .0125, 0, lay);
-    for (const z of [-.074, -.046, -.018, .010, .038]) { add(ped, block(.118, .007, .013, .003), rubber, 0, .0095, z); add(ped, new T.BoxGeometry(.104, .0008, .0022), gun, 0, .0133, z) }
-    add(ped, block(.180, .026, .014, .005), gun, 0, .012, -.142); add(ped, block(.120, .007, .004, .002), rubber, 0, .019, -.1335);
-    add(ped, block(.150, .030, .020, .007), rubber, 0, .014, .138); add(ped, block(.154, .005, .024, .002), steel, 0, .001, .139);
-    for (const x of [-1, 1]) {
-      add(ped, block(.010, .036, .285, .004), dark, x * .101, -.008, 0); add(ped, block(.003, .005, .25, .001), steel, x * .1065, .004, 0);
-      for (const z of [-.122, .122]) { add(ped, new T.CylinderGeometry(.0046, .0050, .004, 6), steel, x * .0815, .0145, z); add(ped, new T.CylinderGeometry(.0022, .0022, .0044, 12), rubber, x * .0815, .0145, z) }
-      add(ped, new T.CylinderGeometry(.013, .013, .030, 24), gun, x * .070, -.030, .150, 0, 0, Math.PI / 2);
-      add(ped, new T.CylinderGeometry(.0085, .0085, .20, 20), steel, x * .045, -.10, -.100, .25); add(ped, new T.CylinderGeometry(.0135, .0135, .12, 20), gun, x * .045, -.15, -.112, .25);
+    const L = (z, d) => -span(z, k < 0) + d, R = (z, d) => span(z, k > 0) - d;
+    const layer = (z0, z1, d, up, t, b, mat) => add(ped, loft(z => L(z, d), z => R(z, d), z => sag(z) + up, z0, z1, t, b), mat);
+    const strip = (z0, z1, d, w, up, mat) => { for (const e of [z => L(z, d), z => R(z, d) - w]) add(ped, loft(e, z => e(z) + w, z => sag(z) + up, z0, z1, .002, .0002), mat) };
+    layer(-.146, .146, .007, -.013, .016, .004, black);
+    for (const [a, b] of [[-.150, .012], [.021, .150]]) layer(a, b, 0, 0, .012, .0030, alloy);
+    layer(-.126, .000, .0175, .0012, .004, .0012, pad); layer(.033, .128, .0175, .0012, .004, .0012, pad);
+    strip(-.128, .002, .0125, .0016, .0004, neon); strip(.031, .130, .0125, .0016, .0004, neon);
+    add(ped, new T.BoxGeometry(.135, .002, .0022), neon, 0, sag(.016) - .010, .0165);                                  // glow in the joint
+    for (let i = 0; i < 4; i++) for (const x of [-1, 1]) {                                                              // chevron grips, pointing at the toe
+      const z = -.092 + i * .026, h = sag(z) + .0035;
+      add(ped, block(.050, .0055, .0075, .0015), rubber, x * .0265, h, z, 0, x * -.38); add(ped, new T.BoxGeometry(.036, .0004, .0010), i ? edge : neon, x * .0265, h + .0029, z, 0, x * -.38);
     }
-    add(ped, new T.CylinderGeometry(.0065, .0065, .20, 20), steel, 0, -.030, .150, 0, 0, Math.PI / 2);
+    const hub = new T.Group(); hub.position.set(0, sag(.08) + .001, .080); ped.add(hub);                                 // pressure sensor under the heel
+    add(hub, new T.CylinderGeometry(.0225, .0240, .005, 6), gun); add(hub, new T.CylinderGeometry(.0165, .0175, .007, 48), alloy); add(hub, ringGeo(.0138, .0007), neon, 0, .0036, 0); add(hub, new T.CylinderGeometry(.0120, .0125, .008, 40), lens);
+    // Raised fin along the outer edge keeps the foot in place
+    { const e = z => k > 0 ? R(z, .0085) : L(z, .0015), h = z => sag(z) + .017 * Math.min(1, (z + .118) / .03, (.004 - z) / .05);
+      add(ped, loft(e, z => e(z) + .007, h, -.118, .004, .022, .002), gun) }
+    for (const x of [-1, 1]) {
+      for (const z of [-.137, .139]) { add(ped, new T.CylinderGeometry(.0040, .0044, .0022, 24), steel, x * .036, sag(z) + .0008, z); add(ped, new T.CylinderGeometry(.0019, .0019, .0026, 6), black, x * .036, sag(z) + .0008, z) }
+      add(ped, new T.CylinderGeometry(.013, .013, .022, 32), gun, x * .040, -.026, .140, 0, 0, Math.PI / 2);
+      add(ped, block(.012, .020, .25, .004), gun, x * .050, -.034, .010);
+    }
+    add(ped, new T.CylinderGeometry(.0065, .0065, .11, 20), steel, 0, -.026, .140, 0, 0, Math.PI / 2);
+    add(ped, new T.CylinderGeometry(.0095, .0095, .20, 24), steel, 0, -.10, -.075, .25); add(ped, new T.CylinderGeometry(.0185, .0200, .13, 32), gun, 0, -.17, -.093, .25);   // servo
+    add(ped, new T.TorusGeometry(.0187, .0009, 8, 40).rotateX(Math.PI / 2), neon, 0, -.118, -.0797, .25);
   });
   // Seat back and headrest, seen when turning round
   add(seat, block(.52, .80, .14, .07), dark, 0, -.74, .40, .12); add(seat, block(.34, .62, .05, .05), black, 0, -.70, .325, .12);
   add(seat, block(.36, .24, .13, .05), mid, 0, -.265, .44, .06); add(seat, block(.25, .16, .04, .03), black, 0, -.265, .37, .06);
-  mirror(k => { add(seat, block(.07, .28, .17, .02), dark, k * .215, -.275, .42, .06, k * -.35); add(seat, block(.045, .014, .008, .003), redLamp, k * .13, -.165, .372) });
+  mirror(k => { add(seat, block(.07, .28, .17, .02), dark, k * .215, -.275, .42, .06, k * -.35); lamp(seat, .060, k * .13, -.165, .372, Math.PI) });
   add(seat, block(.20, 1.2, .16, .03), black, 0, -.8, .58);
   add(seat, block(.46, .10, .46, .04), black, 0, -.92, .10);
 
   /* Screens */
   const path = (g, pts, close) => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath() };
-  const st = (g, col, w, pts, close) => { g.strokeStyle = col; g.lineWidth = w; path(g, pts, close); g.stroke() };
+  const st = (g, col, w, pts, close) => { g.strokeStyle = col; g.lineWidth = w * .72; g.lineJoin = 'miter'; path(g, pts, close); g.stroke() };
   const fl = (g, col, pts) => { g.fillStyle = col; path(g, pts, true); g.fill() };
   const hexa = (x, y, q, t = 30) => [...Array(6)].map((_, i) => [x + q * Math.cos((i * 60 + t) * DEG), y + q * Math.sin((i * 60 + t) * DEG)]);
   const fade = (g, x0, y0, x1, y1, ...c) => { const q = g.createLinearGradient(x0, y0, x1, y1); c.forEach((v, i) => q.addColorStop(i / (c.length - 1), v)); return q };
-  const glow = (g, col, blur) => { g.shadowColor = col; g.shadowBlur = blur };
+  const glow = (g, col, blur) => { g.shadowColor = col === '#0000' ? col : col + '80'; g.shadowBlur = blur * .8 };
   const ringAt = (g, x, y, r0, col, w, a = 0, b = 2 * Math.PI) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(x, y, r0, a, b); g.stroke() };
   const dial = (g, x, y, q) => {                             // translucent rings, thin over broad
     g.fillStyle = '#0a081a70'; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill();
@@ -500,16 +579,15 @@ function buildScene(T) {
     }
   }
   const upper = [[142, 209], [198, 150], [512, 140], [590, 201], [470, 410], [230, 410]], comm = [[117, 262], [204, 440], [140, 512], [-140, 512], [-204, 440], [-117, 262]];
-  const base = document.createElement('canvas'); base.width = 1440; base.height = 1120;
   // Everything here is drawn with alpha, so each layer tints the one behind it
   const SOFT = '#7674c078', EDGE = '#b9baf2';
   function drawBase() {
-    const g = base.getContext('2d'), cx = 720;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 1440, 1120);
+    const g = main.g, cx = 720;
+    g.setTransform(HD, 0, 0, HD, 0, 0); g.clearRect(0, 0, 1440, 1120);
     g.fillStyle = fade(g, 0, 0, 0, 1120, '#1b185e94', '#1311427c', '#08071c60', '#06051258', '#0f0d3678'); g.fillRect(0, 0, 1440, 1120);
     g.fillStyle = fade(g, 0, 0, 1440, 0, '#4a44a83c', '#4a44a800', '#4a44a800', '#4a44a800', '#4a44a83c'); g.fillRect(0, 0, 1440, 560); g.globalAlpha = GLASS;
     mirror(k => {
-      g.setTransform(k, 0, 0, 1, cx, 0);
+      g.setTransform(k * HD, 0, 0, HD, cx * HD, 0);
       fl(g, fade(g, 600, 0, 720, 0, '#6a63c800', '#6a63c840'), [[720, 0], [652, 0], [634, 70], [664, 330], [606, 440], [720, 520]]);
       fl(g, '#05040c78', [[720, 540], [640, 480], [560, 500], [640, 780], [560, 900], [720, 940]]);
       glow(g, '#7d78ff', 10);
@@ -537,22 +615,23 @@ function buildScene(T) {
       glow(g, '#0000', 0);
       for (let i = 0; i < 26; i++) { g.fillStyle = '#9a9ae65c'; g.fillRect(150 + (i % 3) * 7, 540 + i * 11, 5, 2) }   // fine tick columns
     });
-    g.setTransform(1, 0, 0, 1, cx, 0); glow(g, '#7d78ff', 10);
+    g.setTransform(HD, 0, 0, HD, cx * HD, 0); glow(g, '#7d78ff', 10);
     keycap(g, 0, 868, 30, 30); st(g, '#c76a7a66', 3, [[0, 540], [0, 800]]); st(g, SOFT, 1.5, [[-12, 540], [-12, 740]]); st(g, SOFT, 1.5, [[12, 540], [12, 740]]);
-    glow(g, '#0000', 0); g.setTransform(1, 0, 0, 1, 0, 0);
+    glow(g, '#0000', 0); g.setTransform(HD, 0, 0, HD, 0, 0);
     g.fillStyle = '#aeb0ecd0'; g.font = wide(25); g.textBaseline = 'middle'; g.textAlign = 'left';
     g.fillText('Local time', cx - 510, 190); g.fillText('Heading', cx + 222, 190);
     g.textAlign = 'center'; g.font = wide(20); g.fillText('Wei Shi', cx, 1032);
-    g.globalAlpha = 1; g.fillStyle = '#0503141f'; for (let y = 0; y < 1120; y += 5) g.fillRect(0, y, 1440, 2);          // scan lines
+    g.globalAlpha = 1; g.fillStyle = '#05031412'; for (let y = 0; y < 1120; y += 5) g.fillRect(0, y, 1440, 2);          // scan lines
     g.fillStyle = fade(g, 200, 0, 1100, 1120, '#ffffff00', '#c9ccff12', '#ffffff00', '#c9ccff0c', '#ffffff00'); g.fillRect(0, 0, 1440, 1120);
-    dirty = true; drawOver();
+    main.tex.needsUpdate = true; dirty = true; drawOver();
   }
   let dirty = true;
   function drawMain() {
-    const { g, tex } = main, cx = 720, now = new Date(), deg = ((Math.round(cam.yaw / DEG) % 360) + 360) % 360;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 1440, 1120); g.drawImage(base, 0, 0);
+    const { g, tex } = live, cx = 720, now = new Date(), deg = ((Math.round(cam.yaw / DEG) % 360) + 360) % 360;
+    const home = () => g.setTransform(HD, 0, 0, HD, 0, -LIVE[0] * HD);
+    home(); g.clearRect(0, LIVE[0], 1440, LIVE[1]);
     const lcd = (text, x, w) => {                            // slanted digits with a soft halo
-      g.setTransform(1, 0, -.10, 1, x + 32, 0); g.fillStyle = '#7cc8f094'; glow(g, '#4aa8ff70', 10); digits(g, text, 0, 224, w, 96); glow(g, '#0000', 0); g.setTransform(1, 0, 0, 1, 0, 0);
+      g.setTransform(HD, 0, -.10 * HD, HD, (x + 32) * HD, -LIVE[0] * HD); g.fillStyle = '#8ad2f6b0'; digits(g, text, 0, 224, w, 96); home();
     };
     lcd(String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'), cx - 510, 50); lcd(String(deg).padStart(3, '0'), cx + 222, 58);
     g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#7cc8f094'; g.font = wide(26); g.fillText('deg', cx + 442, 306);
@@ -565,14 +644,14 @@ function buildScene(T) {
   // Front pane: the clear centre window
   function drawOver() {
     const { g, tex } = over, cx = 720;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 1440, 1120); g.setTransform(1, 0, 0, 1, cx, 0);
+    g.setTransform(HD, 0, 0, HD, 0, 0); g.clearRect(0, 0, 1440, 1120); g.setTransform(HD, 0, 0, HD, cx * HD, 0);
     g.globalAlpha = GLASS; fl(g, '#0c0a286b', comm);
     glow(g, '#7d78ff', 12); st(g, '#b9baf2c8', 3, comm, true); st(g, '#8f8fdc70', 1.5, [[126, 248], [220, 440], [148, 526], [-148, 526], [-220, 440], [-126, 248]], true);
     keycap(g, -128, 238, 24, 0); keycap(g, 128, 238, 24, 0); keycap(g, 0, 246, 20, 0); glow(g, '#0000', 0); g.globalAlpha = 1;
     tex.needsUpdate = true;
   }
   function drawAux() {
-    const g = aux.g;
+    const g = aux.g; g.setTransform(HD, 0, 0, HD, 0, 0);
     g.clearRect(0, 0, 720, 560); g.fillStyle = fade(g, 0, 0, 0, 560, '#1b185e94', '#0a08246c', '#1311427c'); g.fillRect(0, 0, 720, 560); g.globalAlpha = GLASS;
     fl(g, '#6f6abf30', [[0, 60], [430, 60], [640, 210], [640, 350], [430, 500], [0, 500]]);
     g.save(); path(g, [[0, 96], [420, 96], [600, 226], [600, 334], [420, 464], [0, 464]], true); g.clip(); dial(g, 400, 280, 250); g.fillStyle = '#4a457c70'; g.fillRect(0, 90, 120, 380); g.restore();
@@ -583,17 +662,18 @@ function buildScene(T) {
     st(g, '#ff9d86b0', 3, hexa(400, 280, 84), true); st(g, '#d5d8ffc8', 5, [[400, 240], [436, 304], [364, 304]], true);
     keycap(g, 420, 160, 44, 0); keycap(g, 420, 400, 44, 0);
     for (let i = 0; i < 8; i++) { st(g, SOFT, 3, [[60 + i * 34, 20], [78 + i * 34, 42]]); st(g, SOFT, 3, [[60 + i * 34, 540], [78 + i * 34, 518]]) }
-    glow(g, '#0000', 0); g.globalAlpha = 1; g.fillStyle = '#0503141f'; for (let y = 0; y < 560; y += 5) g.fillRect(0, y, 720, 2);
+    glow(g, '#0000', 0); g.globalAlpha = 1; g.fillStyle = '#05031412'; for (let y = 0; y < 560; y += 5) g.fillRect(0, y, 720, 2);
     aux.tex.needsUpdate = true;
   }
   drawBase(); drawAux();
 
-  let ratio = Math.min(devicePixelRatio || 1, 1.5), last = '', fitted = 0, f = 0;
+  let ratio = Math.min(devicePixelRatio || 1, 2), last = '', fitted = 0, f = 0;
   document.fonts?.load('20px Michroma').then(() => { drawBase(); labels.forEach(l => l.draw()); wake() }).catch(() => {});
   return {
     resize() {
       const w = innerWidth, h = innerHeight;
-      renderer.setPixelRatio(ratio); renderer.setSize(w, h, false);
+      renderer.setPixelRatio(Math.min(ratio, Math.sqrt(7e6 / (w * h))));             // full sharpness up to about 7 megapixels
+      renderer.setSize(w, h, false);
       camera.aspect = w / h; camera.updateProjectionMatrix();
       const k = clamp(.92 * 2 * Math.tan(FOV / 2 * DEG) * camera.aspect / DW, .55, 1), kx = clamp(camera.aspect / 1.45, .42, 1);
       con.scale.setScalar(k); con.position.set(0, -.268, -1);
@@ -607,9 +687,8 @@ function buildScene(T) {
       seat.position.y = Math.sin(t * 1.3) * .002;
       outer.rotation.z = -uni.uBank.value;
       trees.forEach((m, i) => { m.rotation.z = Math.sin(t * .5 + i * 1.7) * .006 });
-      { const a = (-52 + (t * .55) % 110) * DEG, e = Math.tan(20 * DEG) * 95; flyer.position.set(Math.sin(a) * 95, e, -Math.cos(a) * 95); flyer.rotation.y = -a }
       const show = clamp((boot - .55) * 2.4, 0, 1);
-      for (const m of [...trees, flyer]) m.material.opacity = clamp((boot - .45) * 2.2, 0, 1);   // the view outside arrives with the monitor
+      const out = clamp((boot - .45) * 2.2, 0, 1); suits.forEach(f => f(t, out)); for (const m of trees) m.material.opacity = out;   // the view outside arrives with the monitor
       mark.opacity = show * WALL; labels.forEach(({ m }) => m.material.opacity = m.userData.a * show * WALL);
       const sig = active + cam.yaw.toFixed(2) + cam.pitch.toFixed(2);
       if (dirty || (f++ % 4 === 0 && (sig !== last || f % 60 === 1))) { dirty = false; last = sig; drawMain() }
@@ -654,7 +733,7 @@ function frame(now) {
   markActive(best.id);
   scene3d.render(clock + 40, calm.matches ? 1 : clamp(bootAt / 1.7, 0, 1));
   // Longer gaps mean the browser is throttling a covered window, not that the scene is heavy.
-  if (raw > .034 && raw < .25) { if ((slow += raw * 1000) > 900) { slow = 0; scene3d.slower() } } else slow = Math.max(0, slow - 8);
+  if (raw > .036 && raw < .25) { if ((slow += raw * 1000) > 900) { slow = 0; scene3d.slower() } } else slow = Math.max(0, slow - 8);
   if (!calm.matches || drag) wake();
 }
 function wake() { if (flying && !raf && !document.hidden) raf = requestAnimationFrame(frame) }
@@ -702,6 +781,39 @@ stations.forEach(s => {
   // A panel seen from the side turns to face you first; its links work once it is in front.
   s.el.addEventListener('click', e => { if (flying && s.id !== active) { e.preventDefault(); goTo(s.id) } }, true);
   s.el.addEventListener('focusin', e => { if (flying && s.id !== active && e.target.matches(':focus-visible')) goTo(s.id) });
+});
+// iOS will not scroll a box that sits in a moving 3D scene, so fingers scroll the panels from here, with a glide at the end
+document.querySelectorAll('.panel').forEach(panel => {
+  const body = panel.querySelector('.body');
+  let id = null, y = 0, x = 0, top = 0, at = 0, v = 0, moved = false, glide = 0;
+  panel.addEventListener('pointerdown', e => {
+    if (!flying || e.pointerType === 'mouse' || !e.isPrimary) return;
+    moved = !!glide; cancelAnimationFrame(glide); glide = 0;                             // a touch stops the glide without opening a link
+    id = e.pointerId; x = e.clientX; y = e.clientY; top = body.scrollTop; at = e.timeStamp; v = 0;
+  });
+  panel.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    if (!moved) { if (Math.hypot(e.clientX - x, e.clientY - y) < 8) return; moved = true; y = e.clientY }
+    if (!panel.hasPointerCapture(id)) panel.setPointerCapture(id);
+    const want = clamp(top + y - e.clientY, 0, body.scrollHeight - body.clientHeight), dt = Math.max(1, e.timeStamp - at);
+    v += ((y - e.clientY) / dt - v) * Math.min(1, dt / 40);                              // px per ms, smoothed
+    top = want; y = e.clientY; at = e.timeStamp; body.scrollTop = top;
+  });
+  const lift = e => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (e.type !== 'pointerup' || !moved || calm.matches || e.timeStamp - at > 80 || Math.abs(v) < .05) return;
+    let last = performance.now();
+    const roll = now => {
+      const dt = Math.min(40, now - last); last = now; top += v * dt; v *= Math.exp(-dt / 325); body.scrollTop = top;
+      glide = flying && Math.abs(v) > .02 && top > 0 && top < body.scrollHeight - body.clientHeight ? requestAnimationFrame(roll) : 0;
+    };
+    glide = requestAnimationFrame(roll);
+  };
+  panel.addEventListener('touchmove', e => { if (moved && e.cancelable) e.preventDefault() }, { passive: false });   // keep iOS from taking over a slow swipe
+  panel.addEventListener('dragstart', e => { if (flying) e.preventDefault() });
+  panel.addEventListener('pointerup', lift); panel.addEventListener('pointercancel', lift);
+  panel.addEventListener('click', e => { if (moved && e.pointerType !== 'mouse' && e.detail) { e.preventDefault(); e.stopPropagation() } moved = false }, true);
 });
 stage.addEventListener('scroll', () => { stage.scrollLeft = stage.scrollTop = 0 });
 const step = d => {
