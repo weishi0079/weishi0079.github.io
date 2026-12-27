@@ -48,6 +48,7 @@ excerpt: "A value model can predict success well and still decide badly. On long
 .xp .fig text{fill:var(--fg);font-size:13px}
 .xp .fig .mut{fill:var(--muted)}
 .xp .cap{color:var(--muted);font-size:.85rem;margin:2px 0 14px}
+.xp .replay{font:inherit;font-weight:600;color:var(--accent);background:none;border:1px solid var(--accent);border-radius:999px;padding:0 10px;margin-right:8px;cursor:pointer}
 .xp .warn{color:var(--warn)}
 .xp .good{color:var(--good)}
 .xp blockquote{margin:14px 0;padding:12px 16px;border-left:4px solid var(--warn);background:var(--card);border-radius:6px}
@@ -64,14 +65,14 @@ excerpt: "A value model can predict success well and still decide badly. On long
 <div class="xp">
 <div class="bridge"><b>Where the previous post left off.</b> <a href="/posts/2026/09/predictive-feature-becomes-policy/">When a Predictive Feature Becomes a Policy</a> showed that a reward model learns \(P(Y\mid H)\), while the policy acts as if it knew \(P(Y\mid do(H))\). Its fix was <b>controlled counterfactual variation</b>. This post asks what to do with that variation: what to model, how much of it is enough, and why a small amount can replace a much bigger model.</div>
 
-<p style="margin:0 0 12px"><b>Slides:</b> a 19-slide talk version of this post is <a href="/files/slides/intervention-budget-vs-model-complexity.html">here</a>.</p>
+<p style="margin:0 0 12px"><b>Slides:</b> a 20-slide talk version of this post is <a href="/files/slides/intervention-budget-vs-model-complexity.html">here</a>.</p>
 
 <div class="tldr" style="margin-top:12px"><b>TL;DR.</b>
 <ul>
   <li><b>The problem.</b> Over a long horizon, the outcome is usually much harder to model than the effect of any one decision, because it collects everything else that happened. But the effect is hard to see: it arrives late, is buried in noise, and is confounded in the logs. A bigger model trained on the same logs doesn't fix that.</li>
   <li><b>The principle.</b> First work out what the decision needs, which is usually the effect \(\tau(x)\) and not the outcome \(Y\). Then collect the data that identifies it: a small randomized budget. With enough of that data and a model sized to \(\tau\), learning the effect directly beats predicting outcomes and subtracting. That is the trade in the title: a small intervention budget buys the information a much more complex model would otherwise have to guess.</li>
-  <li><b>Case study.</b> Personalization where the gain is immediate and the cost arrives months later. A small randomized slice plus doubly robust (DR) learning let random forests beat deep causal models with less compute, and the gains held in a live A/B test. The price is variance, so it needs scale.</li>
-  <li><b>Where I think it goes next.</b> RSI and chip design have the same structure, and in both you can save the state and try each option from the same point. Agents can also log the probability of each action they sample, which turns their own logs into an experiment. Chip design has few independent designs, so it has to pool across them and lean on domain knowledge.</li>
+  <li><b>Case study: one decision, long wait.</b> Personalization where the gain is immediate and the cost arrives months later. A small randomized slice plus doubly robust (DR) learning let random forests beat deep causal models with less compute, and the gains held in a live A/B test. The price is variance, so it needs scale.</li>
+  <li><b>Where I think it goes next: many decisions, long wait.</b> In RSI and chip design, each step is a case-study problem of its own, and in both you can save the state and try each option from the same point. Agents can also log the probability of each action they sample, which turns their own logs into an experiment. Chip design has few independent designs, so it has to pool across them and lean on domain knowledge.</li>
 </ul></div>
 
 <!-- ============================================================ -->
@@ -245,29 +246,85 @@ excerpt: "A value model can predict success well and still decide badly. On long
 
 <!-- ============================================================ -->
 <h2>3. Case study: budgeted personalization with delayed costs</h2>
-<p>Many platform decisions pay now and may cost later: more promotions, more notifications, more aggressive upsells, more ad load. The gain shows up immediately; the cost in engagement or retention shows up months later. The question is <b>whom to treat</b> under a budget on the delayed cost. The paper behind this post studies one instance, how much ad load to show each user, but nothing below depends on ads.</p>
+<p>Start with the simplest version of a long-horizon problem: <b>one decision, then a long wait.</b> There is no sequence of actions to untangle, yet the effect is already late, small and buried in noise. Section 4 then puts many such decisions in a row.</p>
+<p>Many platform decisions pay now and may cost later: more promotions, more notifications, more aggressive upsells, more ad load. The gain shows up immediately; the cost in engagement or retention shows up months later. The question is <b>whom to treat</b> under a budget on the delayed cost. I treat it as one decision per user. The paper behind this post studies one instance, how much ad load to show each user, but nothing below depends on ads.</p>
 <div class="card"><b>Paper</b>W. Shi, C. Fu, Q. Xu, S. Chen, J. Zhang, Q. Zhu, Z. Hua, S. Yang. <a href="https://arxiv.org/abs/2410.12799" target="_blank"><i>Ads Supply Personalization via Doubly Robust Learning</i></a>. CIKM 2024 (<a href="https://doi.org/10.1145/3627673.3680035" target="_blank">DOI</a>). Deployed on live traffic at what the paper calls one of the world's largest social media platforms. All numbers in §3.5–3.7 come from this paper.</div>
 
 <h3>3.1 The decision is a budgeted allocation over effects <span class="tag">P1</span></h3>
 <div class="math">$$\max_{z}\ \sum_{i} \tau^{\text{gain}}(x_i)\, z_i \quad \text{s.t.} \quad \sum_{i} \tau^{\text{cost}}(x_i)\, z_i \le B,\qquad z_i\in\{0,1\}$$</div>
 <p>\(\tau^{\text{gain}}\) is the incremental short-term gain (revenue, conversions), \(\tau^{\text{cost}}\) the incremental long-term loss (engagement, retention), and \(B\) the total loss the platform accepts. It is a knapsack over effects, and it never asks for anyone's absolute value.</p>
 <div class="fig">
-<svg viewBox="0 0 680 230" role="img" aria-label="Two users identical when treated; after delay T the sensitive user's engagement drops sharply while the insensitive user's barely moves">
+<svg id="fig4" viewBox="0 -32 680 262" role="img" aria-label="Two users identical when treated; after delay T the sensitive user's engagement drops sharply while the insensitive user's barely moves. Outside shocks and noise shake both logged lines along the way">
   <line x1="70" y1="190" x2="650" y2="190" stroke="var(--muted)"/>
   <line x1="70" y1="30" x2="70" y2="190" stroke="var(--muted)"/>
   <text x="62" y="40" text-anchor="end" class="mut" font-size="12">high</text><text x="62" y="186" text-anchor="end" class="mut" font-size="12">low</text>
   <text x="20" y="110" class="mut" font-size="12" transform="rotate(-90 20 110)" text-anchor="middle">engagement</text>
   <line x1="200" y1="30" x2="200" y2="190" stroke="var(--line)" stroke-dasharray="4 4"/><text x="200" y="208" text-anchor="middle">t₀: treated</text>
   <line x1="560" y1="30" x2="560" y2="190" stroke="var(--line)" stroke-dasharray="4 4"/><text x="560" y="208" text-anchor="middle">t₀ + T</text>
+  <text x="373" y="-18" text-anchor="middle" class="mut" style="font-size:12px">outside shocks hit both users</text>
+  <g class="ev" data-x="238"><text x="238" y="16" text-anchor="middle" style="font-size:12px;fill:var(--warn)">season</text><path d="M234,21 h8 l-4,6 z" fill="var(--warn)"/><line x1="238" y1="28" x2="238" y2="190" stroke="var(--warn)" stroke-opacity=".3"/></g>
+  <g class="ev" data-x="302"><line x1="302" y1="5" x2="302" y2="21" stroke="var(--warn)" stroke-opacity=".3"/><text x="302" y="0" text-anchor="middle" style="font-size:12px;fill:var(--warn)">new feature</text><path d="M298,21 h8 l-4,6 z" fill="var(--warn)"/><line x1="302" y1="28" x2="302" y2="190" stroke="var(--warn)" stroke-opacity=".3"/></g>
+  <g class="ev" data-x="368"><text x="368" y="16" text-anchor="middle" style="font-size:12px;fill:var(--warn)">content supply</text><path d="M364,21 h8 l-4,6 z" fill="var(--warn)"/><line x1="368" y1="28" x2="368" y2="190" stroke="var(--warn)" stroke-opacity=".3"/></g>
+  <g class="ev" data-x="438"><line x1="438" y1="5" x2="438" y2="21" stroke="var(--warn)" stroke-opacity=".3"/><text x="438" y="0" text-anchor="middle" style="font-size:12px;fill:var(--warn)">other team</text><path d="M434,21 h8 l-4,6 z" fill="var(--warn)"/><line x1="438" y1="28" x2="438" y2="190" stroke="var(--warn)" stroke-opacity=".3"/></g>
+  <g class="ev" data-x="508"><text x="508" y="16" text-anchor="middle" style="font-size:12px;fill:var(--warn)">macro</text><path d="M504,21 h8 l-4,6 z" fill="var(--warn)"/><line x1="508" y1="28" x2="508" y2="190" stroke="var(--warn)" stroke-opacity=".3"/></g>
+  <clipPath id="fig4clip"><rect x="66" y="0" width="580" height="195"/></clipPath>
+  <g class="raw" clip-path="url(#fig4clip)" fill="none" stroke-width="1.4" stroke-linejoin="round" opacity=".5">
+    <path d="M70,67.4 L73,68.9 L76,71.3 L79,69.9 L82,67.1 L85,67.8 L88,69.4 L91,71.9 L94,68.8 L97,66.4 L100,68.9 L103,70.2 L106,73.4 L109,74.5 L112,73.0 L115,71.6 L118,76.5 L121,74.1 L124,71.3 L127,68.6 L130,69.2 L133,69.7 L136,69.1 L139,69.2 L142,70.0 L145,71.4 L148,73.3 L151,72.8 L154,68.3 L157,70.2 L160,67.2 L163,67.6 L166,65.2 L169,66.5 L172,65.9 L175,67.5 L178,75.1 L181,73.6 L184,74.3 L187,70.4 L190,69.6 L193,71.1 L196,70.6 L199,71.2 L202,71.1 L205,68.8 L208,70.4 L211,68.7 L214,73.2 L217,71.4 L220,72.7 L223,72.2 L226,73.9 L229,71.9 L232,73.8 L235,72.9 L238,75.2 L241,65.5 L244,61.0 L247,57.7 L250,59.7 L253,61.2 L256,65.3 L259,64.4 L262,66.0 L265,67.4 L268,68.2 L271,68.8 L274,69.4 L277,68.3 L280,66.9 L283,67.3 L286,69.8 L289,73.7 L292,75.6 L295,77.2 L298,77.9 L301,78.3 L304,70.4 L307,66.1 L310,67.4 L313,65.2 L316,63.7 L319,68.8 L322,69.3 L325,71.6 L328,73.3 L331,70.6 L334,76.4 L337,79.4 L340,78.4 L343,79.1 L346,78.5 L349,76.1 L352,76.1 L355,77.3 L358,79.9 L361,81.0 L364,80.6 L367,83.1 L370,88.9 L373,96.4 L376,100.1 L379,98.5 L382,93.4 L385,91.2 L388,91.6 L391,92.3 L394,94.7 L397,91.0 L400,90.3 L403,91.0 L406,89.8 L409,84.2 L412,86.8 L415,91.8 L418,92.6 L421,89.2 L424,87.7 L427,88.0 L430,93.0 L433,92.6 L436,91.3 L439,97.4 L442,102.2 L445,107.2 L448,104.2 L451,101.6 L454,101.8 L457,103.1 L460,102.1 L463,100.5 L466,94.7 L469,92.7 L472,91.4 L475,90.6 L478,92.2 L481,91.4 L484,93.1 L487,92.9 L490,91.7 L493,91.9 L496,92.6 L499,94.0 L502,92.2 L505,91.5 L508,88.5 L511,83.1 L514,82.1 L517,79.8 L520,78.5 L523,76.7 L526,78.7 L529,80.7 L532,86.5 L535,86.8 L538,85.1 L541,80.6 L544,85.6 L547,86.8 L550,84.0 L553,85.9 L556,83.6 L559,92.7 L562,94.4 L565,94.5 L568,93.1 L571,88.0 L574,88.6 L577,86.1 L580,88.8 L583,85.1 L586,85.0 L589,89.5 L592,93.6 L595,90.7 L598,87.9 L601,90.9 L604,93.1 L607,90.8 L610,89.8 L613,89.1 L616,87.6 L619,87.6 L622,91.6 L625,93.4 L628,97.5 L631,96.0 L634,94.9 L637,92.3 L640,92.2" stroke="var(--c2)"/>
+    <path d="M70,71.5 L73,69.8 L76,72.4 L79,68.0 L82,69.4 L85,65.9 L88,70.5 L91,71.9 L94,75.3 L97,73.9 L100,74.8 L103,74.0 L106,72.4 L109,73.2 L112,70.8 L115,70.9 L118,73.2 L121,73.6 L124,72.8 L127,77.8 L130,76.8 L133,74.8 L136,74.9 L139,73.6 L142,72.9 L145,72.5 L148,77.1 L151,76.3 L154,76.0 L157,76.9 L160,80.3 L163,78.1 L166,75.6 L169,80.4 L172,75.5 L175,74.3 L178,75.6 L181,80.0 L184,76.3 L187,70.6 L190,72.9 L193,72.1 L196,71.8 L199,73.4 L202,74.5 L205,75.7 L208,75.3 L211,78.8 L214,82.1 L217,81.5 L220,80.4 L223,82.3 L226,83.4 L229,81.2 L232,81.2 L235,84.6 L238,84.9 L241,74.8 L244,72.4 L247,72.3 L250,73.7 L253,71.6 L256,78.6 L259,81.0 L262,81.0 L265,85.4 L268,87.7 L271,89.2 L274,92.9 L277,98.5 L280,99.4 L283,102.6 L286,106.6 L289,103.1 L292,102.0 L295,104.3 L298,101.1 L301,102.2 L304,99.3 L307,97.1 L310,97.1 L313,93.4 L316,100.7 L319,103.0 L322,105.8 L325,107.8 L328,105.1 L331,104.3 L334,104.6 L337,111.9 L340,111.7 L343,113.3 L346,114.7 L349,117.9 L352,120.4 L355,122.0 L358,120.3 L361,115.5 L364,119.2 L367,122.5 L370,135.5 L373,142.3 L376,143.9 L379,146.0 L382,142.9 L385,141.4 L388,140.2 L391,142.0 L394,147.1 L397,148.0 L400,149.4 L403,148.6 L406,148.2 L409,146.5 L412,145.7 L415,140.7 L418,139.9 L421,139.2 L424,143.3 L427,146.0 L430,149.1 L433,152.3 L436,150.9 L439,156.8 L442,166.9 L445,167.8 L448,169.4 L451,167.3 L454,162.4 L457,162.3 L460,160.0 L463,160.3 L466,159.2 L469,160.1 L472,155.6 L475,161.2 L478,163.7 L481,162.0 L484,159.6 L487,159.8 L490,161.5 L493,162.2 L496,162.7 L499,158.2 L502,156.8 L505,161.1 L508,161.9 L511,149.3 L514,144.9 L517,142.4 L520,142.6 L523,148.1 L526,149.6 L529,154.0 L532,155.5 L535,153.2 L538,153.7 L541,160.5 L544,159.2 L547,157.8 L550,161.8 L553,162.5 L556,162.9 L559,166.5 L562,162.1 L565,163.7 L568,161.8 L571,159.7 L574,159.6 L577,163.7 L580,164.0 L583,160.6 L586,159.8 L589,164.8 L592,167.5 L595,164.9 L598,170.6 L601,168.7 L604,165.7 L607,165.7 L610,168.1 L613,171.4 L616,172.4 L619,170.1 L622,168.2 L625,164.9 L628,165.6 L631,164.9 L634,166.3 L637,164.0 L640,164.1" stroke="var(--c1)"/>
+  </g>
+  <g class="clean">
   <path d="M70,70 L200,70 C300,72 400,86 560,92 L640,93" fill="none" stroke="var(--c2)" stroke-width="2.5"/>
   <path d="M70,74 L200,74 C280,90 380,150 560,166 L640,168" fill="none" stroke="var(--c1)" stroke-width="2.5"/>
   <text x="600" y="84" text-anchor="middle" style="fill:var(--c2)" font-size="12">insensitive user</text>
   <text x="600" y="160" text-anchor="middle" style="fill:var(--c1)" font-size="12">sensitive user</text>
-  <text x="130" y="58" text-anchor="middle" class="mut" font-size="12">look identical</text>
+  </g>
+  <circle class="head" r="4" fill="var(--c2)" visibility="hidden"/><circle class="head" r="4" fill="var(--c1)" visibility="hidden"/>
+  <text x="130" y="50" text-anchor="middle" class="mut" font-size="12">look identical</text>
   <text x="380" y="224" text-anchor="middle" class="mut" font-size="12">same short-term gain for both; very different long-term cost</text>
 </svg>
 </div>
-<p class="cap">Figure 4 (redrawn from the post). The job is to tell these users apart before treating them.</p>
+<p class="cap"><button type="button" id="fig4btn" class="replay" hidden>Replay</button>Figure 4 (redrawn from the post; shocks and noise are illustrative). Thin lines are what gets logged: outside shocks move both users, and each has their own noise. Thick lines are the same paths without them. The job is to tell these users apart before treating them.</p>
+<script>
+(function(){
+  var svg=document.getElementById('fig4'),btn=document.getElementById('fig4btn');
+  if(!svg||!btn||!window.requestAnimationFrame)return;
+  var rect=svg.querySelector('#fig4clip rect'),raw=svg.querySelector('.raw'),clean=svg.querySelector('.clean'),
+      evs=[].slice.call(svg.querySelectorAll('.ev')),heads=svg.querySelectorAll('.head'),
+      pts=[].map.call(raw.querySelectorAll('path'),function(p){
+        return p.getAttribute('d').slice(1).split(' L').map(function(q){return q.split(',').map(Number)})}),
+      DRAW=8000,REVEAL=1200,run=0;
+  function clamp(v){return Math.max(0,Math.min(1,v))}
+  function frame(ms){
+    var x=70+570*clamp(ms/DRAW),r=clamp((ms-DRAW)/REVEAL),i=Math.min(pts[0].length-1,Math.floor((x-70)/3));
+    rect.setAttribute('width',x-66);
+    raw.setAttribute('opacity',1-.5*r);
+    clean.setAttribute('opacity',r);
+    evs.forEach(function(e){e.setAttribute('opacity',clamp((x-e.getAttribute('data-x'))/8))});
+    [].forEach.call(heads,function(h,k){
+      var a=pts[k][i],b=pts[k][Math.min(i+1,pts[k].length-1)],f=b[0]>a[0]?(x-a[0])/(b[0]-a[0]):0;
+      h.setAttribute('cx',x);h.setAttribute('cy',a[1]+(b[1]-a[1])*f);
+      h.setAttribute('visibility',r>0?'hidden':'visible')});
+  }
+  function play(){
+    var id=++run,t0=null;
+    requestAnimationFrame(function step(now){
+      if(id!==run)return;
+      if(t0===null)t0=now;
+      frame(now-t0);
+      if(now-t0<DRAW+REVEAL)requestAnimationFrame(step);
+    });
+  }
+  btn.hidden=false;btn.addEventListener('click',play);
+  // With reduced motion, keep the finished drawing and only play on request.
+  if(!window.IntersectionObserver||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  frame(0);
+  var io=new IntersectionObserver(function(es){
+    if(es.some(function(e){return e.isIntersecting})){io.disconnect();play()}
+  },{threshold:.6});
+  io.observe(svg);
+  window.addEventListener('beforeprint',function(){run++;frame(DRAW+REVEAL)});
+})();
+</script>
 
 <h3>3.2 Absolute outcomes are the wrong target <span class="tag">P2</span> <span class="tag">①</span> <span class="tag">②</span></h3>
 <pre>
@@ -375,7 +432,13 @@ Y(1) = 1002 + large background variation
 
 <!-- ============================================================ -->
 <h2>4. Extensions: self-improving agents and chip design</h2>
-<p>Interestingly, the same methodology could be very useful for two domains I care about a lot: <b>recursive self-improvement (RSI)</b> and <b>chip design</b>. That is because progress in both comes from a long series of small decisions, and the hard part is telling which ones actually helped. The payoff shows up late, it is buried in noise, the logs are confounded, and a clean test is expensive. Those are exactly the four properties from §1:</p>
+<p>Interestingly, the same methodology could be very useful for two domains I care about a lot: <b>recursive self-improvement (RSI)</b> and <b>chip design</b>. The case study had one decision and a long wait. These two have a long series of decisions before the payoff, and the hard part is telling which ones actually helped.</p>
+<p><b>Going from one step to many keeps the same building block.</b> Pick step \(k\), take the state \(s_k\) it starts from, and fix how the later steps will be chosen. What is left is the case study again: one decision, a long wait, and an effect \(\tau_k(s_k)\). The later steps join everything else that moves the outcome. Two things are new:</p>
+<ul>
+  <li><b>The effect depends on what comes after.</b> \(\tau_k\) is defined for a given way of playing the later steps. Change that, and \(\tau_k\) can change too.</li>
+  <li><b>Earlier decisions shape the state.</b> \(s_k\) plays the role that user features played in the case study, but here it is partly the result of steps \(1,\dots,k-1\).</li>
+</ul>
+<p>At each step, the payoff shows up late, it is buried in noise, the logs are confounded, and a clean test is expensive. Those are exactly the four properties from §1:</p>
 <div class="grid">
   <div class="card"><b>RSI and agents</b>
     <ul>
@@ -398,6 +461,7 @@ Y(1) = 1002 + large background variation
 <div class="tablewrap"><table>
   <tr><th></th><th>Case study: delayed-cost personalization</th><th>Agents and RSI</th><th>Chip design</th></tr>
   <tr><td>Unit</td><td>a user</td><td>a decision point in a trajectory or research loop</td><td>a design block</td></tr>
+  <tr><td>Decisions before the payoff</td><td><b>one</b></td><td><b>many</b>: every step of a run or research loop</td><td><b>many</b>: every stage of the flow</td></tr>
   <tr><td>Decision \(W\)</td><td>treat or not (e.g. higher ad load)</td><td>tool call, verify, retrieval depth, which experiment, data mix</td><td>tool setting, flow choice, macro placement</td></tr>
   <tr><td>Outcome \(Y\)</td><td>engagement months later</td><td>task success; next model's capability</td><td>post-route PPA after signoff</td></tr>
   <tr><td>Why \(Y\) is noisy</td><td>seasonality, launches</td><td>task difficulty, later decisions, training noise</td><td>tool "chaos": seeds and tiny changes swing results</td></tr>
@@ -451,11 +515,18 @@ Y(1) = 1002 + large background variation
   <tr><td>\(\tau\) is simpler than \(Y\), so don't learn the outcome</td><td>Advantages usually vary much less than \(V\); dueling networks give them a separate stream (<a href="https://arxiv.org/abs/1511.06581">Wang et al., 2016</a>)</td></tr>
   <tr><td>Remove the baseline first (reason ③)</td><td>Use \(V(s)\) as a baseline to cut variance</td></tr>
   <tr><td>R-learner: \(Y-m(s) = (W-e(s))\,\tau(s)+\varepsilon\)</td><td>\(m(s)\) is \(V^\pi(s)\)</td></tr>
-  <tr><td>DR pseudo-outcome</td><td>Doubly robust off-policy evaluation (<a href="https://arxiv.org/abs/1511.03722">Jiang &amp; Li, 2016</a>)</td></tr>
+  <tr><td>DR pseudo-outcome, with nuisances \(\hat\mu_w(x)\) and \(\hat e(x)\)</td><td>Doubly robust off-policy evaluation (<a href="https://arxiv.org/abs/1511.03722">Jiang &amp; Li, 2016</a>), with nuisances \(\hat Q(s,a)\) and the behavior policy \(b(a\mid s)\). An agent that logs its own probabilities already knows \(b\)</td></tr>
+  <tr><td>One more regression: fit the pseudo-outcomes on \(x\) to get a function \(\tau(x)\)</td><td>Off-policy evaluation stops at an average, the value of one policy. Policy gradient does its averaging inside the policy network, over many updates</td></tr>
   <tr><td>Branch from snapshots</td><td>Fresh rollouts from intermediate states: the vine method in TRPO (<a href="https://arxiv.org/abs/1502.05477">Schulman et al., 2015</a>), VinePPO (<a href="https://arxiv.org/abs/2410.01679">Kazemnejad et al., 2025</a>)</td></tr>
   <tr><td>Poor overlap, \(e\approx 0.99\)</td><td>Too little exploration</td></tr>
 </table></div>
-<p><b>What differs is how the estimate is used, and RSI makes that sharper.</b> In policy-gradient RL, the advantage feeds a gradient. Each estimate can be noisy, because the noise averages out over many small updates. The high-level choices in RSI, such as the data mix, the judge or the training recipe, are usually not updated that way. The loop works more like a researcher running ablations: try the change, compare with and without it, keep it or drop it. There are few such choices and each is expensive, so there is little to average over. Each \(\tau_k\) has to be right on its own, in sign and in size against its cost. That makes it a problem of experiment design: which change to ablate, what to randomize, and how to pool across rounds.</p></div>
+<p><b>What differs is how the estimate is used, and RSI makes that sharper.</b></p>
+<ul style="margin-bottom:0">
+  <li><b>Policy-gradient RL feeds the advantage to a gradient.</b> Each estimate can be noisy, because the noise averages out over many small updates.</li>
+  <li><b>High-level RSI choices work more like ablations.</b> The data mix, the judge or the training recipe is usually not updated by a gradient. The loop acts like a researcher: try the change, compare with and without it, keep it or drop it.</li>
+  <li><b>There is little to average over.</b> Such choices are few and each is expensive, so each \(\tau_k\) has to be right on its own, in sign and in size against its cost.</li>
+  <li><b>That makes it a problem of experiment design:</b> which change to ablate, what to randomize, and how to pool across rounds.</li>
+</ul></div>
 <p>Agents have two properties the case study lacks, and both make the method cheaper.</p>
 <div class="grid">
   <div class="card"><b>The logging policy is known exactly</b>The agent chose \(W\) by sampling from its own distribution \(\pi(\cdot\mid s)\), and \(s\) is fully logged. Record that probability, and the logs <i>are</i> a randomized experiment.</div>
