@@ -450,6 +450,7 @@ function buildScene(T) {
     const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(I); geo.computeVertexNormals(); return geo;
   };
   const alloy = fin({ color: 0x4a5164, roughness: .36, metalness: .78 }), edge = new T.MeshBasicMaterial({ color: 0x3a3f66 }), neon = new T.MeshBasicMaterial({ color: 0x8c94ee });
+  const cushion = fin({ color: 0x1b1d29, roughness: .8, metalness: 0, envMapIntensity: .7, bumpMap: paint(512, 512, '#808080', (g, w, h) => speck(g, w, h, 16000, .35), false), bumpScale: .8 });
   const comb = (g, w, h, ink, q, lw) => { g.strokeStyle = ink; g.lineWidth = lw; for (let y = 0, j = 0; y < h + q; y += q * 1.5, j++) for (let x = j % 2 * q * .866; x < w + q; x += q * 1.732) { g.beginPath(); for (let i = 0; i < 6; i++) g.lineTo(x + q * .86 * Math.sin(i * Math.PI / 3), y + q * .86 * Math.cos(i * Math.PI / 3)); g.closePath(); g.stroke() } };
   const pad = fin({
     map: paint(1024, 1536, '#12141d', (g, w, h) => { comb(g, w, h, '#2d3350', 24, 3); speck(g, w, h, 5000, .06) }),
@@ -490,13 +491,61 @@ function buildScene(T) {
     add(con, block(.12, .04, .03, .006), dark, k * .41, -.44, -.03);
     add(con, block(.05, .10, .03, .008), dark, k * .53, -.60, -.02);
   });
-  add(con, block(.09, .55, .06, .012), mid, 0, -.86, -.06);
-  mirror(k => { add(con, block(.022, .34, .03, .005), dark, k * .10, -.76, -.03); add(con, block(.022, .5, .03, .005), dark, k * .27, -.84, -.04) });
+  // Spine: a segmented rib lying on the round hull, from under the display down beneath the seat, and a curved cross rib that
+  // carries the pedals. Both are lofted flat, then wrapped round the pilot's eye: along is in degrees, up points at the eye
+  const HULL = 1.315, PEDAL = 61, spine = new T.Group(); seat.add(spine);
+  const wrapped = (geo, f) => { const a = geo.attributes.position; for (let i = 0; i < a.count; i++) { const v = f(a.getX(i), a.getY(i), a.getZ(i)); a.setXYZ(i, v.x, v.y, v.z) } geo.computeVertexNormals(); return geo };
+  function buildSpine(k) {
+    spine.children.forEach(m => m.geometry.dispose()); spine.clear();
+    const foot = new V3(0, -.600, -.03).applyEuler(con.rotation).multiplyScalar(k).add(con.position), from = Math.atan2(-foot.y, -foot.z) / DEG, near = foot.length() + .03;
+    const reach = z => near + (HULL - near) * ease(from, Math.min(PEDAL - 4, from + 16), z);
+    const down = (x, y, z) => { const r = reach(z) - y, a = z * DEG; return new V3(x, -Math.sin(a) * r, -Math.cos(a) * r) };
+    const across = (x, y, z) => { const r = HULL - y, e = (x - PEDAL) * DEG, a = z * DEG; return new V3(Math.sin(a) * Math.cos(e) * r, Math.sin(e) * r, -Math.cos(a) * Math.cos(e) * r) };
+    const wide = z => .024 + .046 * Math.cos(z * DEG);                               // narrows with the meridians toward the floor's pole
+    const run = (a, b, l, r, up, t, c, mat) => add(spine, wrapped(loft(l, r, () => up, a, b, t, c), down), mat);
+    const rib = (a, b, lo, hi, up, t, c, mat) => add(spine, wrapped(loft(() => lo, () => hi, () => up, a, b, t, c), across), mat);
+    run(from, 86, z => -wide(z), z => wide(z), -.006, .026, .004, dark);
+    const cuts = [from, 46, 52, 58, 64, 70, 76, 86].filter((z, i) => !i || z > from + 2);
+    for (let i = 1; i < cuts.length; i++) {
+      const a = cuts[i - 1] + (i > 1 ? .28 : 0), b = cuts[i] - .28;
+      mirror(e => { const q = z => e * .011, o = z => e * (wide(z) - .004); run(a, b, e < 0 ? o : q, e < 0 ? q : o, .002, .010, .0025, alloy) });
+      if (i > 1) mirror(e => { const q = z => e > 0 ? .016 : -wide(z) + .009, o = z => e > 0 ? wide(z) - .009 : -.016; run(cuts[i - 1] - .07, cuts[i - 1] + .07, q, o, -.003, .002, .0002, neon) });
+    }
+    run(from, 86, () => -.0085, () => .0085, -.003, .004, .001, black);
+    mirror(e => run(from + 1, 85, () => e * .0092 - .0005, () => e * .0092 + .0005, -.002, .003, .0001, edge));
+    // Cross rib, following the parallel the pedals sit on
+    rib(-21, 21, -2.3, 2.3, -.012, .022, .003, dark);
+    mirror(e => { const [a, b] = e < 0 ? [-20.5, -7] : [7, 20.5]; rib(a, b, -1.7, 1.7, -.002, .012, .002, alloy); rib(a + .8, b - .8, -.05, .05, -.0012, .002, .0002, neon) });
+    // Collar where they cross
+    const c = z => wide(z) + .010; run(PEDAL - 3.1, PEDAL + 3.1, z => -c(z), z => -.0125, .010, .030, .004, gun); run(PEDAL - 3.1, PEDAL + 3.1, () => .0125, c, .010, .030, .004, gun);
+    mirror(e => { for (const z of [-2.3, 2.3]) { const m = add(spine, new T.CylinderGeometry(.0038, .0042, .003, 24), steel); m.position.copy(down(e * (wide(PEDAL + z) + .003), .011, PEDAL + z)); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), down(0, 1, PEDAL + z).sub(down(0, 0, PEDAL + z)).normalize()) } });
+  }
   // Armrests with ball controllers
   mirror(k => {
     const arm = new T.Group(); arm.position.set(k * .47, -.52, -.16); seat.add(arm);
-    add(arm, block(.15, .07, .74, .016), dark, 0, 0, 0); add(arm, block(.11, .02, .44, .006), mid, 0, .042, .10);
-    add(arm, block(.12, .16, .40, .02), black, 0, -.11, .10); add(arm, block(.17, .05, .17, .02), mid, 0, .012, -.33);
+    // The controller stands on its own turret; behind it the wrist hangs free, then a padded rest takes the forearm.
+    // Rest and turret both stand off a rib that sweeps round the hull to the back of the seat; all of it curves about the pilot
+    add(arm, new T.CylinderGeometry(.087, .070, .034, 10), gun, 0, -.022, -.374, .35); add(arm, ringGeo(.0835, .0010), neon, 0, -.0125, -.3705, .35);
+    const lat = a => -51 + 13 * (Math.max(0, 110 - a) / 69) ** 2, aim = a => new V3(k * Math.sin(a * DEG) * Math.cos(lat(a) * DEG), Math.sin(lat(a) * DEG), -Math.cos(a * DEG) * Math.cos(lat(a) * DEG));
+    const curve = (r0, roll) => (x, y, a) => {                                      // x across the band (outward is k), y toward the pilot, a the bearing
+      const d = aim(a), t = aim(a + .5).sub(aim(a - .5)).normalize(), up = d.clone().negate().applyAxisAngle(t, k * roll), side = up.clone().cross(t).normalize();
+      return d.multiplyScalar(r0).addScaledVector(side, x).addScaledVector(up, y);
+    };
+    const band = (f, a, b, l, r, y, t, c, mat) => add(seat, wrapped(loft(l, r, y, a, b, t, c), f), mat);
+    const hull = curve(HULL, 0), flat = v => () => v, seam = [37, 45, 60, 75, 90, 105, 120, 135, 150, 162];
+    band(hull, 37, 162, flat(-.078), flat(.078), flat(-.006), .026, .004, dark); band(hull, 37, 162, flat(-.009), flat(.009), flat(-.003), .004, .001, black);
+    for (let i = 1; i < seam.length; i++) {
+      band(hull, seam[i - 1] + .35, seam[i] - .35, flat(-.073), flat(-.012), flat(.002), .010, .0025, alloy); band(hull, seam[i - 1] + .35, seam[i] - .35, flat(.012), flat(.073), flat(.002), .010, .0025, alloy);
+      if (i > 1) for (const x of [-.0425, .0425]) band(hull, seam[i - 1] - .08, seam[i - 1] + .08, flat(x - .020), flat(x + .020), flat(-.003), .002, .0002, neon);
+    }
+    const strut = (a, r0, r1, q0, q1, mat) => { const d = aim(a), m = add(seat, new T.CylinderGeometry(q0, q1, r1 - r0, 24), mat); m.position.copy(d).multiplyScalar((r0 + r1) / 2); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), d.negate()) };
+    strut(41.2, .90, HULL, .046, .060, dark); strut(41.2, HULL - .022, HULL, .125, .135, gun);
+    for (const a of [67, 95]) { strut(a, .81, HULL, .011, .011, steel); strut(a, 1.0, HULL, .021, .026, gun) }
+    const rest = curve(.80, .30), w = a => .046 + .010 * ease(58, 80, a), h = a => -.013 * Math.max(0, (65 - a) / 6) ** 2;                        // nose turned down
+    band(rest, 58, 105, a => -w(a), w, a => h(a) - .008, .016, .005, dark);
+    for (const [a, b] of [[58.5, 73.6], [74.4, 88.6], [89.4, 103.5]]) band(rest, a, b, a => -w(a) + .0075, a => w(a) - .0075, a => h(a) + .004, .014, .006, cushion);
+    { const e = a => k > 0 ? w(a) - .003 : -w(a) - .006, lip = a => h(a) + .016 * Math.min(1, (a - 60) / 6, (104 - a) / 6);                      // outer lip
+      band(rest, 61, 103.5, e, a => e(a) + .009, lip, .022, .003, gun); band(rest, 67, 97, a => e(a) + .0038, a => e(a) + .0052, a => lip(a) + .0006, .002, .0002, neon) }
     const ball = new T.Group(); ball.position.set(0, .088, -.35); ball.rotation.set(.35, k * .25, 0); arm.add(ball);
     // Rubber boot, bolted collar, then the shell with its grips and thumb plate
     const fold = [[.074, -.082], [.074, -.074]]; for (let i = 0; i < 4; i++) fold.push([.070 - i * .004, -.071 + i * .006], [.061 - i * .003, -.068 + i * .006]); fold.push([.050, -.046]);
@@ -667,7 +716,7 @@ function buildScene(T) {
   }
   drawBase(); drawAux();
 
-  let ratio = Math.min(devicePixelRatio || 1, 2), last = '', fitted = 0, f = 0;
+  let ratio = Math.min(devicePixelRatio || 1, 2), last = '', fitted = 0, hung = 0, f = 0;
   document.fonts?.load('20px Michroma').then(() => { drawBase(); labels.forEach(l => l.draw()); wake() }).catch(() => {});
   return {
     resize() {
@@ -677,6 +726,7 @@ function buildScene(T) {
       camera.aspect = w / h; camera.updateProjectionMatrix();
       const k = clamp(.92 * 2 * Math.tan(FOV / 2 * DEG) * camera.aspect / DW, .55, 1), kx = clamp(camera.aspect / 1.45, .42, 1);
       con.scale.setScalar(k); con.position.set(0, -.268, -1);
+      if (Math.abs(k - hung) > .01) { hung = k; buildSpine(k) }
       if (Math.abs(kx - fitted) > .02) { fitted = kx; makeWall(kx) }
     },
     slower() { if (ratio > .75) { ratio = Math.max(.75, ratio * .75); this.resize() } },
