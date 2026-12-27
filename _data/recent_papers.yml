@@ -1,4 +1,6 @@
 # Shown on the cockpit homepage. The full list lives in _pages/publications.md.
+- title: "Synergizing Deconfounding and Temporal Generalization for Time-Series Counterfactual Outcome Estimation"
+  venue: "TMLR 2026"
 - title: "MOTTO: A Mixture-of-Experts Framework for Multi-Treatment, Multi-Outcome Treatment Effect Estimation"
   venue: "KDD 2025"
 - title: "Session-Level Dynamic Ad Load Optimization using Offline Robust Reinforcement Learning"

@@ -84,6 +84,10 @@ Conference Papers
 
 Journal Papers
 ======
+### Synergizing Deconfounding and Temporal Generalization for Time-Series Counterfactual Outcome Estimation
+   * Y. Liu, J. Dong, C. Fu, **Wei Shi**, Z. Jiang, Q. Xu, Z. Hua, D. Carlson
+   * Transactions on Machine Learning Research (TMLR), 2026. [OpenReview](https://openreview.net/forum?id=xuJH3BJiNu), [arXiv](https://arxiv.org/abs/2511.16006) <br>
+
 ### NeuroFlare: An mm3-Scale Wireless Neural Interface Device With Simultaneous Neural Recording and Optical Stimulation
    * L. Zhao, Y. Gong, X. Liu, **Wei Shi**, Y. Han, W. Li, Y. Jia
    * IEEE Journal of Solid-State Circuits (JSSC), Sep., 2025. <br>
@@ -115,9 +119,3 @@ Journal Papers
 ### A two-step ADC with a continuous-time SAR-based first stage
    * Linxiao Shen, Yi Shen, Zhelu Li, **Wei Shi**, Xiyuan Tang, Shaolan Li, Wenda Zhao, Mantian Zhang, Zhangming Zhu, Nan Sun
    * IEEE Journal of Solid-State Circuits, Aug., 2019. <br>
-
-Preprints
-======
-### Synergizing Deconfounding and Temporal Generalization For Time-series Counterfactual Outcome Estimation
-   * Y. Liu, J. Dong, C. Fu, **Wei Shi**, Z. Jiang, Z. Hua, D. Carlson
-   * arXiv preprint arXiv:2511.16006, 2025. <br>
