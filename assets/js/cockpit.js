@@ -416,27 +416,9 @@ function buildScene(T) {
   };
   seed = 5;
   const speck = (g, w, h, n, a) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},${rnd() * a})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 1.5, 1 + rnd() * 1.5) } };
-  const scratch = (g, w, h, n, a, len = 60) => { for (let i = 0; i < n; i++) { const x = rnd() * w, y = rnd() * h, t = rnd() * 6.3, l = rnd() * len; g.strokeStyle = `rgba(210,220,235,${rnd() * a})`; g.lineWidth = .5 + rnd(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(t) * l, y + Math.sin(t) * l); g.stroke() } };
   const fin = o => new T.MeshStandardMaterial({ envMap, ...o });
   const steel = fin({ color: 0x737a86, roughness: .34, metalness: .9 }), gun = fin({ color: 0x3a3f49, roughness: .45, metalness: .8 });
   const rubber = fin({ color: 0x0c0d11, roughness: .82, metalness: 0, envMapIntensity: .6 }), lens = fin({ color: 0x07080d, roughness: .12, metalness: .5, envMapIntensity: 1.3 });
-  const halo = new T.MeshBasicMaterial({ color: 0x5a62b8 });
-  // Shell halves, sphere UVs: seams, screws, small stencils; the same drawing in grey is the relief
-  const seams = (g, w, h, ink) => {
-    g.strokeStyle = ink; g.lineWidth = 4;
-    for (const x of [.125, .375, .625, .875]) { g.beginPath(); g.moveTo(x * w, h * .30); g.lineTo(x * w, h * .44); g.lineTo((x + .03) * w, h * .48); g.lineTo((x + .03) * w, h * .78); g.stroke() }
-    for (const y of [.30, .78]) { g.beginPath(); g.moveTo(0, y * h); g.lineTo(w, y * h); g.stroke() }
-    g.fillStyle = ink; for (let i = 0; i < 8; i++) { g.beginPath(); g.arc((i / 8 + .055) * w, h * .345, 6, 0, 7); g.fill() }
-  };
-  const shell = fin({
-    map: paint(1024, 512, '#2a2e3a', (g, w, h) => { speck(g, w, h, 5000, .10); scratch(g, w, h, 90, .20); seams(g, w, h, '#0a0b10'); g.fillStyle = '#8c93b8'; g.font = '600 15px Saira, sans-serif'; for (const x of [.17, .67]) { g.fillText('PUSH', x * w, h * .40); g.fillRect(x * w, h * .415, 34, 2) } }),
-    bumpMap: paint(1024, 512, '#a0a0a0', (g, w, h) => { speck(g, w, h, 9000, .16); seams(g, w, h, '#101010') }, false), bumpScale: 1.4, roughness: .46, metalness: .45
-  });
-  const brass = fin({
-    map: paint(1024, 256, '#7d6a42', (g, w, h) => { speck(g, w, h, 5000, .14); scratch(g, w, h, 160, .30, 40); g.fillStyle = '#c9b88a40'; g.fillRect(0, h * .93, w, h * .07); g.fillStyle = '#1a160e'; for (const x of [.08, .42, .58, .92]) g.fillRect(x * w, h * .62, 3, h * .3) }),
-    bumpMap: paint(512, 128, '#909090', (g, w, h) => speck(g, w, h, 5000, .22), false), bumpScale: .9, roughness: .5, metalness: .55
-  });
-  const grip = fin({ color: 0x111319, roughness: .78, metalness: .05, bumpMap: paint(256, 256, '#202020', (g, w, h) => { g.fillStyle = '#e8e8e8'; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.beginPath(); g.arc((x + (y % 2) / 2 + .25) * 16, (y + .5) * 16, 5, 0, 7); g.fill() } }, false), bumpScale: 2 });
   // Pedal plates: an outline and a side profile swept from toe to heel, with chamfered long edges
   const plan = [[-.150, .052, .052], [-.118, .096, .086], [-.020, .092, .078], [.050, .068, .064], [.115, .068, .064], [.150, .044, .044]];
   const span = (z, outer) => { for (let i = 1; i < plan.length; i++) if (z <= plan[i][0] + 1e-6) { const a = plan[i - 1], b = plan[i], c = outer ? 1 : 2; return a[c] + (b[c] - a[c]) * (z - a[0]) / (b[0] - a[0]) } return .044 };
@@ -520,6 +502,45 @@ function buildScene(T) {
     const c = z => wide(z) + .010; run(PEDAL - 3.1, PEDAL + 3.1, z => -c(z), z => -.0125, .010, .030, .004, gun); run(PEDAL - 3.1, PEDAL + 3.1, () => .0125, c, .010, .030, .004, gun);
     mirror(e => { for (const z of [-2.3, 2.3]) { const m = add(spine, new T.CylinderGeometry(.0038, .0042, .003, 24), steel); m.position.copy(down(e * (wide(PEDAL + z) + .003), .011, PEDAL + z)); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), down(0, 1, PEDAL + z).sub(down(0, 0, PEDAL + z)).normalize()) } });
   }
+  // Control ball, drawn for a right hand: smooth where the palm lies, toward the pilot; on the far side the fingertips hook
+  // into a dark scalloped hollow, and the thumb rests by a gilt-ringed button.
+  // Points are named by angles: th down from the top, ph around it (0 pilot, pi fingertips, 3pi/2 thumb)
+  const TAU = Math.PI * 2, AXES = new V3(.078, .074, .080);
+  const orbAt = (th, ph, q = 1, lift = 0) => { const d = new V3(Math.sin(th) * Math.sin(ph), Math.cos(th), Math.sin(th) * Math.cos(ph)); return d.clone().multiply(AXES).multiplyScalar(q).addScaledVector(d, lift) };
+  const sheet = (nu, nv, f, round) => {                     // f(u, v) -> point, u around, v down; round: take the ellipsoid's own normals, so pieces join without a crease
+    const P = [], uv = [], I = [];
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const c = f(i / nu, j / nv); P.push(c.x, c.y, c.z); uv.push(i / nu, j / nv) }
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; I.push(a, a + 1, b, a + 1, b + 1, b) }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(I); geo.computeVertexNormals();
+    if (round) { const n = geo.attributes.normal, c = new V3(); for (let i = 0; i < n.count; i++) { c.fromArray(P, i * 3).divide(AXES).divide(AXES).normalize(); n.setXYZ(i, c.x, c.y, c.z) } }
+    return geo;
+  };
+  const both = o => fin({ side: T.DoubleSide, ...o }), grain = paint(1024, 512, '#808080', (g, w, h) => speck(g, w, h, 16000, .30), false);
+  const orbM = fin({ color: 0x646670, roughness: .5, metalness: .25, bumpMap: grain, bumpScale: .4 }), onyx = both({ color: 0x0f1117, roughness: .75, metalness: .05 });
+  const gilt = both({ color: 0x9a8652, roughness: .42, metalness: .6, emissive: 0x141007 }), ember = new T.MeshBasicMaterial({ color: 0xd8604e });
+  const padM = both({ color: 0x262a35, roughness: .85, metalness: 0, bumpMap: grain, bumpScale: 1, emissive: 0x05060a }), unit = (x, y, z) => new V3(x, y, z).normalize();
+  const orb = new T.Group(); {
+    const A = 2.06, B = 4.22, top = 1.02, bay = ph => 1.36 + .20 * Math.sqrt(Math.abs(Math.sin((ph - A) / (B - A) * Math.PI * 4)));                    // one bay per finger
+    const mix = (a, b, t) => a + (b - a) * t, at = u => mix(A, B, u);
+    add(orb, sheet(72, 64, (u, v) => orbAt(Math.PI * v, mix(B, A + TAU, u)), true), orbM);
+    add(orb, sheet(48, 24, (u, v) => orbAt(top * v, at(u)), true), orbM); add(orb, sheet(160, 36, (u, v) => orbAt(mix(bay(at(u)), Math.PI, v), at(u)), true), orbM);
+    add(orb, sheet(64, 12, (u, v) => orbAt(mix(top, 1.60, v), at(u), .87)), onyx);                                                                      // floor and walls of the hollow
+    add(orb, sheet(160, 1, (u, v) => orbAt(bay(at(u)), at(u), mix(1, .86, v))), onyx); add(orb, sheet(48, 1, (u, v) => orbAt(top, at(u), mix(1, .86, v))), onyx);
+    for (const e of [A, B]) add(orb, sheet(1, 12, (u, v) => orbAt(mix(top, bay(e), v), e, mix(1, .86, u))), onyx);
+    for (let i = 0; i < 4; i++) { const p = orbAt(1.27, at((i + .5) / 4), .87), m = new T.Group(); m.position.copy(p); m.quaternion.setFromUnitVectors(new V3(0, 0, 1), p.clone().normalize()); orb.add(m); add(m, block(.017, .013, .005, .003), gun) }   // trigger under each fingertip
+    for (const [a, b] of [[A - .20, A + .015], [B - .015, B + .20]]) add(orb, sheet(10, 24, (u, v) => { const m = (a + b) / 2, h = (b - a) / 2 * Math.sqrt(Math.sin(Math.PI * mix(.10, .97, v))); return orbAt(mix(.96, 1.60, v), m + (u * 2 - 1) * h, 1, .0014) }), gilt);
+    const line = (a, b, ph) => add(orb, sheet(1, 40, (u, v) => { const th = mix(a, b, v); return orbAt(th, ph + (u - .5) * .022 / Math.max(.2, Math.sin(th)), 1, .0004) }), onyx);   // panel joints
+    line(1.38, 2.75, Math.PI); line(1.60, 2.75, A - .09); line(1.60, 2.75, B + .09);
+    add(orb, sheet(160, 1, (u, v) => orbAt(1.86 + .016 * v, u * TAU, 1, .0004)), onyx);
+    const button = (th, ph, q) => { const n = orbAt(th, ph), m = new T.Group(); m.position.copy(n); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), n.clone().divide(AXES).divide(AXES).normalize()); m.scale.setScalar(q); orb.add(m);
+      add(m, new T.CylinderGeometry(.0150, .0162, .006, 48), onyx); add(m, ringGeo(.0132, .0021), gilt, 0, .0030, 0); add(m, new T.CylinderGeometry(.0092, .0098, .007, 40), gun, 0, .0022, 0); add(m, ringGeo(.0062, .0005), steel, 0, .0058, 0) };
+    button(1.10, 4.46, .92);
+    const c0 = unit(.10, .80, .62), e1 = new V3(1, 0, 0).addScaledVector(c0, -c0.x).normalize(), e2 = e1.clone().cross(c0).normalize();                // soft pad under the palm, flush with the shell
+    const palm = (r, a, lift) => { const c = Math.cos(a), n = Math.sin(a), g = r / (Math.abs(c / .74) ** 3.2 + Math.abs(n / (n > 0 ? .80 : .62)) ** 3.2) ** (1 / 3.2), d = c0.clone().addScaledVector(e1, g * c * (1 - .16 * n)).addScaledVector(e2, g * n).normalize(); return d.clone().multiply(AXES).addScaledVector(d, lift) };
+    add(orb, sheet(96, 20, (u, v) => palm(v, -u * TAU, .0005), true), padM); add(orb, sheet(120, 1, (u, v) => palm(1 + .035 * v, u * TAU, .0006)), onyx);
+    for (const y of [-.16, 0, .16]) add(orb, sheet(24, 1, (u, v) => { const d = c0.clone().addScaledVector(e1, (u - .5) * .62).addScaledVector(e2, y + (v - .5) * .022).normalize(); return d.clone().multiply(AXES).addScaledVector(d, .0008) }), onyx);   // grip lines
+    line(1.28, 2.75, .12); line(1.60, 2.75, 5.35); line(1.60, 2.75, 1.05);
+  }
   // Armrests with ball controllers
   mirror(k => {
     const arm = new T.Group(); arm.position.set(k * .47, -.52, -.16); seat.add(arm);
@@ -547,25 +568,13 @@ function buildScene(T) {
     { const e = a => k > 0 ? w(a) - .003 : -w(a) - .006, lip = a => h(a) + .016 * Math.min(1, (a - 60) / 6, (104 - a) / 6);                      // outer lip
       band(rest, 61, 103.5, e, a => e(a) + .009, lip, .022, .003, gun); band(rest, 67, 97, a => e(a) + .0038, a => e(a) + .0052, a => lip(a) + .0006, .002, .0002, neon) }
     const ball = new T.Group(); ball.position.set(0, .088, -.35); ball.rotation.set(.35, k * .25, 0); arm.add(ball);
-    // Rubber boot, bolted collar, then the shell with its grips and thumb plate
-    const fold = [[.074, -.082], [.074, -.074]]; for (let i = 0; i < 4; i++) fold.push([.070 - i * .004, -.071 + i * .006], [.061 - i * .003, -.068 + i * .006]); fold.push([.050, -.046]);
-    add(ball, new T.LatheGeometry(fold.map(([x, y]) => new T.Vector2(x, y)), 48), rubber);
-    add(ball, new T.CylinderGeometry(.080, .083, .010, 48), gun, 0, -.082, 0); add(ball, ringGeo(.0795, .0014), steel, 0, -.077, 0);
-    for (let i = 0; i < 8; i++) { const a = (i + .5) * Math.PI / 4; add(ball, new T.CylinderGeometry(.0034, .0034, .004, 6), steel, Math.cos(a) * .0765, -.0755, Math.sin(a) * .0765) }
-    add(ball, new T.SphereGeometry(.066, 64, 44), shell);
-    add(ball, ringGeo(.0657, .0016), rubber, 0, -.0075, 0); add(ball, ringGeo(.0655, .0009), steel, 0, -.0115, 0);
-    for (const a of [0, Math.PI]) add(ball, new T.SphereGeometry(.0676, 28, 20, a - .55, 1.1, 1.18, .82), grip);      // side grips
-    const cap = new T.Group(); cap.rotation.set(.55, 0, k * .25); ball.add(cap);   // thumb plate, facing the pilot
-    const rim = Math.PI * .25;
-    add(cap, new T.SphereGeometry(.0676, 56, 20, 0, Math.PI * 2, 0, rim), brass);
-    add(cap, ringGeo(.0676 * Math.sin(rim), .0019), gun, 0, .0676 * Math.cos(rim), 0); add(cap, ringGeo(.0676 * Math.sin(rim * .93), .0006), steel, 0, .0676 * Math.cos(rim * .93) + .0003, 0);
-    const seatOn = (a, e, lift) => { const n = new V3(Math.sin(a) * Math.sin(e), Math.cos(e), Math.cos(a) * Math.sin(e)), m = new T.Group(); m.position.copy(n).multiplyScalar(.0672 + lift); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), n); cap.add(m); return m };
-    for (const [a, e, q] of [[0, .16, .018], [2.4, .50, .0115], [-2.4, .50, .0115]]) {   // dished buttons in steel bezels
-      const b = seatOn(a, e, 0), dish = [[0, .0022], [q * .45, .0027], [q * .74, .0044], [q * .86, .0050], [q * .92, .0040], [q * .92, -.004]].map(([x, y]) => new T.Vector2(x, y));
-      add(b, new T.CylinderGeometry(q * 1.22, q * 1.30, .005, 40), gun); add(b, ringGeo(q * 1.12, q * .075), steel, 0, .0026, 0); add(b, ringGeo(q * .99, .00055), halo, 0, .0027, 0);
-      add(b, new T.LatheGeometry(dish, 40), lens);
-    }
-    for (const a of [.95, -.95, 3.14]) { const b = seatOn(a, .62, .0004); add(b, new T.CylinderGeometry(.0026, .0026, .0016, 20), steel); add(b, new T.BoxGeometry(.0038, .0004, .0007), rubber, 0, .0009, 0, 0, a) }
+    // Neck: a squared post with a tell-tale, braced by a slanted strut
+    add(ball, new T.CylinderGeometry(.034, .040, .010, 40), gun, 0, -.043, 0); add(ball, block(.052, .058, .048, .007), alloy, 0, -.074, 0); add(ball, block(.018, .070, .020, .004), gun, 0, -.080, -.034, -.42);
+    add(ball, block(.074, .014, .070, .008), gun, 0, -.097, 0);
+    add(ball, ringGeo(.0745, .0010), steel, 0, -.0940, .015); add(ball, ringGeo(.0600, .0007), black, 0, -.0942, .015);
+    for (let i = 0; i < 10; i++) { const a = (i + .5) * Math.PI / 5; add(ball, new T.CylinderGeometry(.0030, .0030, .0036, 6), steel, Math.cos(a) * .0675, -.0935, .015 + Math.sin(a) * .0675) }
+    for (const e of [-1, 1]) { add(ball, block(.015, .030, .004, .003), black, 0, -.074, e * .0245); add(ball, new T.SphereGeometry(.0024, 16, 12), ember, 0, -.069, e * .0268); add(ball, new T.CylinderGeometry(.0030, .0030, .0020, 6), steel, e * .029, -.0895, .027) }
+    const cap = orb.clone(); cap.position.y = .034; cap.rotation.y = k * -.42; cap.scale.set(k * 1.06, 1.06, 1.06); ball.add(cap);
     // Pedal: two curved alloy plates on a carrier, hex-cell pads, light lines in the joints, a servo underneath
     const ped = new T.Group(); ped.position.set(k * .19, -1.10, -.615); ped.rotation.x = .35; seat.add(ped);
     const L = (z, d) => -span(z, k < 0) + d, R = (z, d) => span(z, k > 0) - d;
