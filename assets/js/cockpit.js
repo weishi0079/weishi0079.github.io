@@ -7,6 +7,7 @@ const stations = [...document.querySelectorAll('.station')].map(el => ({ el, id:
 const links = [...document.querySelectorAll('#nav a')];
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 const FOV = 60, DEG = Math.PI / 180;
+const PHONE = matchMedia('(pointer:coarse)').matches;        // lighter textures and a half-size sky pass
 const wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));   // shortest way round
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -49,29 +50,29 @@ vec3 sky(vec3 d){
   vec3 c=mix(uMid,uTop,smoothstep(.08,.70,y));
   return mix(mix(uLow,uSunlow,pow(s,2.5)),c,smoothstep(0.,mix(.16,.30,s),y));
 }
-void main(){
-  vec3 v=normalize(vDir),d=v;
+vec3 tilt(vec3 d){
   float cb=cos(uBank),sb=sin(uBank);d.xy=mat2(cb,sb,-sb,cb)*d.xy;
-  d.y+=.045;d=normalize(d);
+  d.y+=.045;return normalize(d);
+}
+// The view outside, without the stars; w is how much of a star would show through
+vec4 outside(vec3 d){
+  float clear=0.;
   float az=atan(d.x,-d.z);vec2 rim=normalize(d.xz);
   float side=dot(rim,GLOW)*.5+.5;
   vec3 c;
   // Far shore, with a hill line that closes on itself all the way round
   float land=.75+.45*smoothstep(.45,1.1,abs(az-.1));
   float hill=(.010+.075*fbm(rim*3.2+5.)*fbm(rim*1.3+9.)*1.7+.004*noise(rim*40.))*land;
+  float soft=fwidth(d.y);
   if(d.y>0.){
     c=sky(d);
-    vec2 q=vec2(az*30.,asin(d.y)*32.);vec2 i=floor(q);
-    float h=hash(i);vec2 o=vec2(hash(i+7.1),hash(i+3.7))*.7+.15;
-    c+=vec3(.75,.86,1.)*smoothstep(.07,0.,length(fract(q)-o))*step(.90,h)*(.25+hash(i+1.9))*smoothstep(.06,.3,d.y);
     // High streaks
     vec2 p=d.xz/(d.y+.10);p.y-=uTime*.006;
     float n=fbm(p*vec2(1.0,3.3)+3.),e=fbm(p*vec2(1.0,3.3)+vec2(3.14,2.72));
     float cov=smoothstep(.36,.62,n)*.6*smoothstep(.02,.12,d.y);
-    c=mix(c,mix(uShade,uLit,clamp(.25+side*.45+(n-e)*4.,0.,1.)),cov*.85);
-    if(d.y<hill){
-      c=mix(uHill,mix(uHill,sky(vec3(d.x,.02,d.z)),.35),1.-d.y/hill);
-    }
+    c=mix(c,mix(uShade,uLit,clamp(.25+side*.45+(n-e)*4.,0.,1.)),cov*.85);clear=1.-cov*.85;
+    float ridge=1.-smoothstep(-soft,soft,d.y-hill);          // a clean skyline at any size
+    c=mix(c,mix(uHill,mix(uHill,sky(vec3(d.x,.02,d.z)),.35),clamp(1.-d.y/hill,0.,1.)),ridge);clear*=1.-ridge;
   }else{
     // Still black water: the low sky fading into it, and faint long ripples
     float t=1./max(-d.y,.004),depth=-d.y;
@@ -80,6 +81,26 @@ void main(){
     c=mix(sky(vec3(d.x,.03,d.z))*.42,uSea,smoothstep(0.,.34,depth));
     c*=1.+(rip-.5)*mix(.25,1.1,calm);
     c+=uLow*.10*smoothstep(.62,.80,rip)*exp(-depth*6.);
+  }
+  return vec4(c,clear);
+}
+#ifdef SOFT
+void main(){vec4 o=outside(tilt(normalize(vDir)));gl_FragColor=vec4(sqrt(o.rgb),o.w);}
+#else
+#ifdef HALF
+uniform sampler2D uSoft;uniform vec2 uSize;
+#endif
+void main(){
+  vec3 v=normalize(vDir),d=tilt(v);
+#ifdef HALF
+  vec4 o=texture2D(uSoft,gl_FragCoord.xy/uSize);vec3 c=o.rgb*o.rgb;
+#else
+  vec4 o=outside(d);vec3 c=o.rgb;
+#endif
+  if(d.y>0.){
+    vec2 q=vec2(atan(d.x,-d.z)*30.,asin(d.y)*32.);vec2 i=floor(q);
+    float h=hash(i);vec2 p=vec2(hash(i+7.1),hash(i+3.7))*.7+.15;
+    c+=vec3(.75,.86,1.)*smoothstep(.07,0.,length(fract(q)-p))*step(.90,h)*(.25+hash(i+1.9))*smoothstep(.06,.3,d.y)*o.w;
   }
   // Panoramic monitor: flat-topped hexagons; radius 2pi/27 so they close up behind the seat
   const vec2 S=vec2(1.,1.7320508);
@@ -94,7 +115,8 @@ void main(){
   float on=smoothstep(h*.7,h*.7+.22,uBoot),flash=on*(1.-on)*4.;
   c=mix(vec3(.016,.022,.04)+vec3(.05,.08,.11)*smoothstep(.008,.002,seam),c,on)+vec3(.36,.36,.62)*flash*.35;
   gl_FragColor=vec4(pow(c,vec3(.70)),1.);
-}`;
+}
+#endif`;
 
 function buildScene(T) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -102,11 +124,15 @@ function buildScene(T) {
   camera.rotation.order = 'YXZ';
   const uni = { uTime: { value: 0 }, uBoot: { value: 0 }, uBank: { value: 0 } };
   for (const k in NIGHT) { const n = parseInt(NIGHT[k].slice(1), 16); uni[k] = { value: new T.Vector3(...[n >> 16, n >> 8 & 255, n & 255].map(c => Math.pow(c / 255, 1 / .7))) } }
-  const dome = new T.Mesh(new T.SphereGeometry(100, 48, 32), new T.ShaderMaterial({
-    uniforms: uni, side: T.BackSide, depthWrite: false, fragmentShader: skyFrag,
+  const skyM = defines => new T.ShaderMaterial({
+    uniforms: uni, defines, side: T.BackSide, depthWrite: false, fragmentShader: skyFrag,
     vertexShader: 'varying vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}'
-  }));
-  dome.renderOrder = -1;
+  });
+  const dome = new T.Mesh(new T.SphereGeometry(100, 48, 32), skyM(PHONE ? { HALF: 1 } : {}));
+  dome.renderOrder = 9;                                      // last of the solid things, so nothing is shaded behind the cockpit
+  // On phones the slow clouds and water are worked out at half size; stars and monitor seams stay at full size
+  const soft = PHONE && { scene: new T.Scene(), to: new T.WebGLRenderTarget(1, 1, { depthBuffer: false }) };
+  if (soft) { soft.scene.add(new T.Mesh(dome.geometry, skyM({ SOFT: 1 }))); uni.uSoft = { value: soft.to.texture }; uni.uSize = { value: new T.Vector2() } }
   scene.add(dome);
 
   /* Things out on the water: painted cards that bank with the horizon */
@@ -125,7 +151,7 @@ function buildScene(T) {
   const ramp = (...cs) => { cs = cs.map(hex); return t => { t = clamp(t, 0, .999) * (cs.length - 1); const i = t | 0, f = t - i; return `rgb(${cs[i].map((v, n) => Math.round(v + (cs[i + 1][n] - v) * f))})` } };
   const LEAFY = ramp('#03080c', '#081519', '#12292b', '#24453f', '#4d716a'), BARK = ramp('#05080c', '#10171d', '#252e35', '#46525a'), SAND = ramp('#0a1218', '#18242c', '#2d3b43');
   const grove = (key, palms, x0, x1) => {
-    const { g, tex } = texture(1536, 1536); g.scale(1.28, 1.28); g.lineCap = 'round'; seed = key;
+    const { c, g, tex } = texture(PHONE ? 1024 : 1536, PHONE ? 1024 : 1536); g.scale(c.width / 1200, c.width / 1200); g.lineCap = 'round'; seed = key;
     // A leaflet: a thin curved blade that sags toward its tip
     const blade = (x, y, dx, dy, l, w, sag, col) => {
       const tx = x + dx * l, ty = y + dy * l + sag * l, mx = x + dx * l * .55, my = y + dy * l * .55 + sag * l * .12, n = Math.hypot(tx - x, ty - y) || 1, nx = -(ty - y) / n * w, ny = (tx - x) / n * w;
@@ -269,14 +295,22 @@ function buildScene(T) {
     const U = 2 * Math.tan(FOV / 2 * DEG) / 1110;
     const Y = y => (.28 + (y / 1110 - .17) * .88 - .5) * 1110;
     const flat = plane(0, 0, U);
-    const ladder = [[770, -170], [710, 15], [650, 165], [600, 400], [570, 560], [545, 715], [540, 850], [548, 1040], [552, 1200]];
-    const lx = y => { for (let i = 1; i < ladder.length; i++) if (y <= ladder[i][1]) { const [a, b] = ladder[i - 1], [c, d] = ladder[i]; return a + (c - a) * (y - b) / (d - b) } return 552 };
+    // The ladder is a true circle on the wall, all the way round each side: over the head, behind, and under the seat
+    const LC = Math.atan(.603 * kx), LE = -(2.5 + 6.5 * kx) * DEG;   // how far it stands off the centre line; dip of its axis
+    const loop = (t, o = 0) => { const c = Math.cos(LC + o), n = Math.sin(LC + o), u = Math.sin(t) * c; return new V3(n * Math.cos(LE) - u * Math.sin(LE), n * Math.sin(LE) + u * Math.cos(LE), -Math.cos(t) * c) };
+    const lx = y => {                                        // where it crosses height y on the drawing plane ahead
+      let a = 0, b = 3; const v = -Y(y) * U;
+      for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (m * Math.cos(LE) + v * Math.sin(LE) < Math.sin(LC) * Math.hypot(m, v, 1)) a = m; else b = m }
+      return a / U / kx;
+    };
     mirror(k => {
       const F = (x, y) => flat(x * k * kx, Y(y));
-      for (let y = -160, i = 0; y < 1190; y += 14.5, i++) {
-        if ((y > 286 && y < 350) || (y > 950 && y < 1012)) continue;
-        const L = i % 10 === 4, x = lx(y);
-        line(F, [[x - (L ? 24 : 14), y + 2], [x + (L ? 24 : 14), y - 3]], L ? w3 : w2, LAV, L ? .85 : .5);
+      const G = (t, o) => { const d = loop(t, o); d.x *= k; return d }, yOf = d => ((d.y / d.z / U / 1110 + .22) / .88 + .17) * 1110;
+      for (let i = 0; i < 450; i++) {
+        const t = i * 2 * Math.PI / 450, d = loop(t), y = d.z < -.2 ? yOf(d) : -999;
+        if ((y > 286 && y < 350) || (y > 950 && y < 1012)) continue;             // room for the two tags
+        const L = i % 10 === 4, h = (L ? 24 : 14) * U * kx, u = Math.cos(t) * .0023;
+        line(G, [[t - u, -h], [t + u, h]], L ? w3 : w2, LAV, L ? .85 : .5);
       }
       for (const y0 of [317, 981]) {
         const x = lx(y0) - (y0 < 500 ? 30 : 32);
@@ -360,7 +394,7 @@ function buildScene(T) {
     });
 
     // ---- Behind
-    const B = plane(Math.PI, 4 * DEG, .0021);
+    const B = plane(Math.PI, 4 * DEG, Math.min(.0021, Math.tan(LC) / (kx < .55 ? 145 : 228)));   // drawn in on narrow screens, clear of the ladder
     mirror(k => {
       const Q = (x, y) => B(x * k, y);
       const big = [[44, -4], [62, -44], [78, -52], [134, -28], [138, 6], [58, 22]];
@@ -459,7 +493,7 @@ function buildScene(T) {
     mat.onBeforeCompile = q => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', 'diffuseColor*=texture2D(map,vMapUv,-.7);') };   // favour the sharper mip level
     const m = new T.Mesh(new T.PlaneGeometry(w, h), mat); m.renderOrder = 2; return m;
   };
-  const HD = 2, LIVE = [170, 660];                           // texture scale; top and height of the strip that keeps changing
+  const HD = PHONE ? 1 : 2, LIVE = [170, 660];                           // texture scale; top and height of the strip that keeps changing
   const main = texture(1440 * HD, 1120 * HD), over = texture(1440 * HD, 1120 * HD), live = texture(1440 * HD, LIVE[1] * HD);
   const back = pane(main.tex, .70, .5444), front = pane(over.tex, .70, .5444);
   back.position.set(0, -.300, .0005); front.position.set(0, -.300, .020); front.renderOrder = 3; con.add(back, front);
@@ -725,19 +759,22 @@ function buildScene(T) {
   }
   drawBase(); drawAux();
 
-  let ratio = Math.min(devicePixelRatio || 1, 2), last = '', fitted = 0, hung = 0, f = 0;
+  let ratio = Math.min(devicePixelRatio || 1, 2), last = '', fitted = 0, hung = 0, f = 0, drawn = 0, queue = null;
+  const eye = new V3(), screen = new V3(0, -.47, -1).normalize();
   document.fonts?.load('20px Michroma').then(() => { drawBase(); labels.forEach(l => l.draw()); wake() }).catch(() => {});
   return {
     resize() {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(ratio, Math.sqrt(7e6 / (w * h))));             // full sharpness up to about 7 megapixels
       renderer.setSize(w, h, false);
+      if (soft) { renderer.getDrawingBufferSize(uni.uSize.value); soft.to.setSize(Math.ceil(uni.uSize.value.x / 2), Math.ceil(uni.uSize.value.y / 2)) }
       camera.aspect = w / h; camera.updateProjectionMatrix();
       const k = clamp(.92 * 2 * Math.tan(FOV / 2 * DEG) * camera.aspect / DW, .55, 1), kx = clamp(camera.aspect / 1.45, .42, 1);
       con.scale.setScalar(k); con.position.set(0, -.268, -1);
       if (Math.abs(k - hung) > .01) { hung = k; buildSpine(k) }
       if (Math.abs(kx - fitted) > .02) { fitted = kx; makeWall(kx) }
     },
+    smooth() { return ratio <= 1.5 },
     slower() { if (ratio > .75) { ratio = Math.max(.75, ratio * .75); this.resize() } },
     render(t, boot) {
       uni.uTime.value = t; uni.uBoot.value = boot;
@@ -750,7 +787,16 @@ function buildScene(T) {
       const out = clamp((boot - .45) * 2.2, 0, 1); suits.forEach(f => f(t, out)); for (const m of trees) m.material.opacity = out;   // the view outside arrives with the monitor
       mark.opacity = show * WALL; labels.forEach(({ m }) => m.material.opacity = m.userData.a * show * WALL);
       const sig = active + cam.yaw.toFixed(2) + cam.pitch.toFixed(2);
-      if (dirty || (f++ % 4 === 0 && (sig !== last || f % 60 === 1))) { dirty = false; last = sig; drawMain() }
+      // Redrawing the display means sending it to the graphics chip again, so on phones: seldom, and only while it is in view
+      const due = PHONE ? performance.now() - drawn > 250 && camera.getWorldDirection(eye).dot(screen) > .5 : f++ % 4 === 0;
+      if (dirty || (due && (sig !== last || PHONE || f % 60 === 1))) { dirty = false; last = sig; drawn = performance.now(); drawMain() }
+      // Send what is still out of view during the opening, one piece a frame, so the first turn does not stall
+      if (!queue) {
+        queue = new Set(); renderer.compile(scene, camera);
+        scene.traverse(({ material: m }) => { if (m) for (const k of ['map', 'bumpMap', 'envMap']) if (m[k]?.isCanvasTexture) queue.add(m[k]) });
+        queue = [...queue];
+      } else if (queue.length) renderer.initTexture(queue.pop());
+      if (soft) { renderer.setRenderTarget(soft.to); renderer.render(soft.scene, camera); renderer.setRenderTarget(null) }
       renderer.render(scene, camera);
     }
   };
@@ -768,7 +814,7 @@ function layout() {
     s.el.style.transform = `rotateY(${-s.yaw}rad) translateZ(${-far}px) scale(${far / focal}) translate(-50%,-50%) translateY(${s.id === 'home' ? innerHeight * -.215 : lift}px)`;
   scene3d.resize(); wake();
 }
-let prev = 0, clock = 0, bootAt = 0, slow = 0;
+let prev = 0, clock = 0, bootAt = 0, slow = 0, tight = 0;
 function frame(now) {
   raf = 0;
   if (!flying) return;
@@ -791,6 +837,8 @@ function frame(now) {
   stations.forEach(s => s.el.classList.toggle('on', s === best && gap < 25 * DEG));   // a panel opens as you turn to it
   markActive(best.id);
   scene3d.render(clock + 40, calm.matches ? 1 : clamp(bootAt / 1.7, 0, 1));
+  // Phones: a steady 60 is worth a little sharpness. (30 exactly is the phone saving power, not a heavy scene.)
+  if (PHONE && bootAt > 3 && raw > .0205 && raw < .030 && !scene3d.smooth() && (tight += raw) > 1.2) { tight = 0; scene3d.slower() } else if (raw < .018) tight = Math.max(0, tight - .004);
   // Longer gaps mean the browser is throttling a covered window, not that the scene is heavy.
   if (raw > .036 && raw < .25) { if ((slow += raw * 1000) > 900) { slow = 0; scene3d.slower() } } else slow = Math.max(0, slow - 8);
   if (!calm.matches || drag) wake();
